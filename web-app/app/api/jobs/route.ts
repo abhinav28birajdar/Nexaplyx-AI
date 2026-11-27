@@ -1,44 +1,46 @@
-import { canonicalPosting, postingSections } from '../../../posting'
+import { canonicalPosting } from '../../../posting'
+import { descriptionSections, extractPosting } from '../../../extract-posting'
+import { publicUrl, readPublicPosting, UnsafePostingUrl } from '../../../public-posting'
 
-type GreenhouseJob = { title?: unknown; company_name?: unknown; location?: { name?: unknown }; content?: unknown }
+export const runtime = 'nodejs'
 
 export async function GET(request: Request) {
-  const target = canonicalPosting(new URL(request.url).searchParams.get('url') ?? '')
-  if (!target) {
-    return Response.json({ error: 'Paste a hosted Greenhouse job URL.' }, { status: 400 })
-  }
-  const upstream = 'https://boards-api.greenhouse.io/v1/boards/' + target.board + '/jobs/' + target.id
   try {
-    const response = await fetch(upstream, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000) })
-    if (response.status === 404) return Response.json({ error: 'This posting could not be found.' }, { status: 404 })
-    if (!response.ok) throw new Error('Greenhouse unavailable')
-    const stream = response.body?.getReader()
-    if (!stream) throw new Error('Empty Greenhouse response')
-    const decoder = new TextDecoder()
-    let body = ''
-    let bytes = 0
-    try {
-      while (true) {
-        const { done, value } = await stream.read()
-        if (done) break
-        bytes += value.length
-        if (bytes > 1_000_000) throw new Error('Posting exceeds size limit')
-        body += decoder.decode(value, { stream: true })
+    const url = publicUrl(new URL(request.url).searchParams.get('url') ?? '')
+    const target = canonicalPosting(url.href)
+    if (target) {
+      try {
+        const source = new URL('https://boards-api.greenhouse.io/v1/boards/' + target.board + '/jobs/' + target.id)
+        const job = JSON.parse(await readPublicPosting(source))
+        if (typeof job.title === 'string' && typeof job.content === 'string') {
+          const decoded = job.content.replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (match: string) => {
+            const chars: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&nbsp;': ' ', '&#39;': "'" }
+            return chars[match]
+          })
+          return Response.json({
+            url: target.url, title: job.title,
+            company: typeof job.company_name === 'string' ? job.company_name : target.board,
+            location: typeof job.location?.name === 'string' ? job.location.name : '',
+            sections: descriptionSections(decoded),
+          })
+        }
+      } catch (error) {
+        if (error instanceof UnsafePostingUrl) throw error
+        // A board API may be unavailable even when its public posting is readable.
       }
-      body += decoder.decode()
-    } finally {
-      await stream.cancel()
     }
-    const job: GreenhouseJob = JSON.parse(body)
-    if (typeof job.title !== 'string' || typeof job.content !== 'string') throw new Error('Invalid job data')
+    try {
+      const imported = extractPosting(await readPublicPosting(url), url)
+      if (imported) return Response.json(imported)
+    } catch (error) {
+      if (error instanceof UnsafePostingUrl) throw error
+    }
     return Response.json({
-      url: target.url,
-      title: job.title,
-      company: typeof job.company_name === 'string' ? job.company_name : target.board,
-      location: typeof job.location?.name === 'string' ? job.location.name : '',
-      sections: postingSections(job.content),
-    }, { headers: { 'Cache-Control': 'no-store' } })
-  } catch {
-    return Response.json({ error: 'Greenhouse is unavailable. Try again in a moment.' }, { status: 502 })
+      url: url.href, title: 'Saved job link', company: url.hostname, location: '', sections: [],
+      importNotice: 'The posting details could not be imported. Open the original page to read them.',
+    })
+  } catch (error) {
+    if (error instanceof UnsafePostingUrl) return Response.json({ error: error.message }, { status: 400 })
+    return Response.json({ error: 'The job link could not be processed.' }, { status: 502 })
   }
 }

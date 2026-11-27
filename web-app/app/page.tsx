@@ -84,10 +84,10 @@ export default function Workspace() {
     <header><div className="brand"><span aria-hidden="true">N</span>NEXAPLYX AI</div><span className="device">Browser workspace</span></header>
     <section className="hero">
       <h1>Job applications</h1>
-      <p>Review a Greenhouse posting, prepare your profile, and track your application.</p>
+      <p>Review a public job posting, prepare your profile, and track your application.</p>
       <form className="search" onSubmit={addPosting}>
-        <label htmlFor="url">Greenhouse job URL</label>
-        <div><input id="url" type="url" placeholder="https://job-boards.greenhouse.io/company/jobs/123" value={url} onChange={event => setUrl(event.target.value)} required maxLength={500} />
+        <label htmlFor="url">Job posting URL</label>
+        <div><input id="url" type="url" placeholder="https://careers.example.com/jobs/123" value={url} onChange={event => setUrl(event.target.value)} required maxLength={3000} />
         <button disabled={!ready || working}>{working ? 'Loading…' : 'Add posting'}</button></div>
       </form>
     </section>
@@ -111,7 +111,7 @@ export default function Workspace() {
               {statuses.map(status => <option key={status}>{status}</option>)}
             </select>
           </label><a className="button" href={current.url} target="_blank" rel="noopener noreferrer">Open application ↗</a></div>
-          <div className="description">{current.sections.map((paragraph, index) => <p key={index}>{paragraph}</p>)}</div>
+          <div className="description">{current.importNotice && <p className="muted">{current.importNotice}</p>}{current.sections.map((paragraph, index) => <p key={index}>{paragraph}</p>)}</div>
         </> : <p className="muted">Select a tracked job to view the employer’s posting.</p>}
       </section>
       <section className="panel profile">

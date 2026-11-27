@@ -54,8 +54,8 @@ Run `python scripts/smoke_web.py` after building the frontend to verify the Chro
 
 ## Deploy the web app on Vercel
 
-Import this GitHub repository into Vercel and set the **Root Directory** to `web-app`. Select the **Next.js** framework preset. Leave build and output settings at their defaults. This project contains the site and its Greenhouse lookup route in one Next.js deployment. It requires no environment variables.
+Import this GitHub repository into Vercel and set the **Root Directory** to `web-app`. Select the **Next.js** framework preset. Leave build and output settings at their defaults. This project contains the site and its public job lookup route in one Next.js deployment. It requires no environment variables.
 
 Run `npm --prefix web-app ci` and `npm --prefix web-app run build` to check the hosted project locally. Use `npm --prefix web-app run dev` for development.
 
-The hosted app saves profiles and application statuses in the current browser. It supports public hosted Greenhouse postings, a printable resume, and links to the employer's application form. The Windows app continues to provide the local Gemini, Gmail, and managed-browser workflows.
+The hosted app saves profiles and application statuses in the current browser. It imports public job pages from different sites and saves links when details require sign-in, JavaScript, or disallow automated reads. It also supports a printable resume and opens the original employer application. The Windows app continues to provide the local Gemini, Gmail, and managed-browser workflows.

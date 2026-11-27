@@ -1,4 +1,4 @@
-export type Posting = { url: string; title: string; company: string; location: string; sections: string[] }
+export type Posting = { url: string; title: string; company: string; location: string; sections: string[]; importNotice?: string }
 export type Candidate = { name: string; email: string; facts: string }
 export type TrackedJob = Posting & { status: 'Preparing' | 'Applied' | 'Interview' | 'Closed' }
 
@@ -14,18 +14,4 @@ export function canonicalPosting(raw: string) {
   } catch {
     return null
   }
-}
-
-export function postingSections(html: string) {
-  const decoded = html.replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (match) => {
-    const chars: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&nbsp;': ' ', '&#39;': "'" }
-    return chars[match] ?? match
-  })
-  return decoded.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
-    .replace(/<\/?(?:p|br|li|div|h[1-6])\b[^>]*>/gi, '\n')
-    .replace(/<[^>]*>/g, '')
-    .split('\n')
-    .map(line => line.replace(/\s+/g, ' ').trim())
-    .filter(Boolean)
-    .slice(0, 160)
 }
