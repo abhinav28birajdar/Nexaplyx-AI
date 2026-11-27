@@ -51,3 +51,11 @@ See [architecture, security and compatibility](docs/architecture.md) for impleme
 Opt-in read-only integration checks use `NEXAPLYX_LIVE_GREENHOUSE_URL`, `NEXAPLYX_LIVE_GEMINI=1`, and `NEXAPLYX_LIVE_GMAIL=1`. Gemini and Gmail checks use credentials already configured in the app. The Gemini test makes a real inference request.
 
 Run `python scripts/smoke_web.py` after building the frontend to verify the Chrome companion using synthetic data. This smoke test requires Google Chrome installed locally.
+
+## Deploy the web app on Vercel
+
+Import this GitHub repository into Vercel and set the **Root Directory** to `web-app`. Select the **Next.js** framework preset. Leave build and output settings at their defaults. This project contains the site and its Greenhouse lookup route in one Next.js deployment. It requires no environment variables.
+
+Run `npm --prefix web-app ci` and `npm --prefix web-app run build` to check the hosted project locally. Use `npm --prefix web-app run dev` for development.
+
+The hosted app saves profiles and application statuses in the current browser. It supports public hosted Greenhouse postings, a printable resume, and links to the employer's application form. The Windows app continues to provide the local Gemini, Gmail, and managed-browser workflows.

@@ -39,3 +39,7 @@ credentials*.json
 *.sqlite
 *.sqlite3
 *.db
+
+.next/
+next-env.d.ts
+.vercel/
