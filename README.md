@@ -1,28 +1,55 @@
-# NEXAPLYX AI
+<div align="center">
 
-NEXAPLYX AI is a Windows desktop app for preparing and tracking job applications. It reads hosted Greenhouse postings, calls Gemini for job analysis, and generates a single-column PDF from a verified profile. For supported hosted Greenhouse forms, the app can fill contact details in a separate Microsoft Edge window and hand the application back to the user. The development-only recruitment portal exercises Playwright account registration, simulated activation, account reuse, form filling, PDF upload, explicit approval, submission, and receipt capture.
+# ⚡ NEXAPLYX AI
 
-## Run on Windows
+### Prepare smarter. Apply with confidence.
 
-Install `release/NexaplyxAI-Setup.exe` when a build is available, then open NEXAPLYX AI from the Start menu. The app launches its own Python backend. The development installer is unsigned. Windows may show an unknown-publisher warning.
+AI-powered job application preparation, resume generation and tracking for Windows and the web.
 
-1. Open Settings and configure a Gemini key in the desktop credential dialog. The app discovers compatible text-generation models and lets you choose one. A billable Google project may charge for requests according to its own billing settings.
-2. Open Candidate Profile. Enter your name and email. Add facts directly or import a PDF, DOCX, or TXT resume, then remove any lines you do not want sent to Gemini. Verify and save the profile.
-3. Paste one hosted Greenhouse URL per line on the Dashboard and select **Start Agent**.
-4. Open the generated PDF in the application workspace. With Microsoft Edge installed, use **Fill contact details in Edge** and confirm your first and last name. The agent fills those names and the verified email used for the application. Select the option to attach the generated resume if the posting uses a supported resume field. Check the attachment, answer the remaining questions, and submit in Edge. **Open Greenhouse posting** opens the job in your default browser if you prefer to complete every field yourself.
-5. Optionally enable the Gmail API in a Google Cloud project, configure its consent screen, add your account as a test user when required, and download a **Desktop app** OAuth client JSON. Choose that file from Email Center and authorize access in your browser. The app displays headers from recent matching messages. Disconnect removes the local credential. To revoke Google's grant, remove the app's access from your Google Account.
+![Windows](https://img.shields.io/badge/Windows-x64-0078D4?style=for-the-badge&logo=windows)
+![Gemini](https://img.shields.io/badge/Google-Gemini-886FBF?style=for-the-badge&logo=googlegemini&logoColor=white)
+![Local First](https://img.shields.io/badge/Local-First-16A34A?style=for-the-badge)
 
-## Use the web companion in Chrome
+[Features](#-features) · [Tech Stack](#-tech-stack) · [Getting Started](#-getting-started) · [Deployment](#-web-deployment)
 
-Set Chrome as your default browser if you want the desktop to launch it. Select **Open web app** in the desktop header. A one-time pairing link opens the same NEXAPLYX workspace on this computer. Keep the desktop running while using the web companion. Profile edits, resume imports, and queued jobs use the same local database in both views. Chrome keeps a temporary pairing session. Resume and profile contents stay in the local application data folder.
+</div>
 
-The web companion supports choosing the Gmail Desktop OAuth file and starting the browser consent flow. The OAuth flow requires consent from the Gmail account owner. To receive job-state notifications, choose **Enable application alerts** in Settings and keep that view or the desktop running. Gmail Inbox remains a read-only, on-demand connection.
+## 🚀 Features
 
-This release is local, single-user software. It needs no app hosting subscription. Gemini's free quota depends on the Google project and available models. Public multi-user accounts, cloud synchronization, and notifications while the app is closed are outside this release.
+- **AI Job Analysis** — Analyze hosted Greenhouse job postings using Gemini.
+- **Resume Generator** — Create single-column PDFs from verified candidate facts.
+- **Smart Form Filling** — Fill supported contact fields and attach resumes in Microsoft Edge.
+- **Candidate Workspace** — Import resumes, manage profiles and track applications.
+- **Gmail Integration** — View recent matching email headers through optional, read-only OAuth access.
+- **Web Companion** — Access the local workspace in Chrome, with a separate standalone web app for browser-based tracking.
+- **Local-First Storage** — Store desktop profiles, resumes and application data locally.
 
-## Develop and package
+> Live applications require user review and submission. Automated account registration and submission are tested in a development-only recruitment portal.
 
-Use Windows x64, Python 3.12, and Node 26.
+## 🛠 Tech Stack
+
+<div align="center">
+
+<img src="https://skillicons.dev/icons?i=python,nodejs,electron,nextjs,react,npm,vercel,github,powershell&perline=9" alt="Python, Node.js, Electron, Next.js, React, npm, Vercel, GitHub, PowerShell" />
+
+![Gemini API](https://img.shields.io/badge/Gemini-API-886FBF?logo=googlegemini&logoColor=white)
+![Playwright](https://img.shields.io/badge/Playwright-Automation-2EAD33?logo=playwright&logoColor=white)
+![Gmail API](https://img.shields.io/badge/Gmail-API-EA4335?logo=gmail&logoColor=white)
+![PyInstaller](https://img.shields.io/badge/PyInstaller-Packaging-3776AB?logo=python&logoColor=white)
+
+</div>
+
+## ⚙️ Getting Started
+
+1. Install `release/NexaplyxAI-Setup.exe` when available (development builds are unsigned).
+2. Configure your Gemini API key and select a model in Settings.
+3. Import or create and verify your candidate profile.
+4. Paste a hosted Greenhouse job URL and click **Start Agent**.
+5. Review the generated resume, fill supported fields in Edge and submit manually.
+
+## 💻 Development
+
+**Requirements:** Windows x64, Python 3.12, Node.js 26 and PowerShell.
 
 ```powershell
 pwsh -File scripts/setup.ps1
@@ -32,30 +59,28 @@ pwsh -File scripts/test.ps1
 pwsh -File scripts/package.ps1
 ```
 
-The setup script installs pinned Python and npm dependencies and downloads the matching headless Chromium runtime. Packaging freezes Python with PyInstaller and bundles it and Chromium using Electron Builder and NSIS. The unsigned build disables executable signing and resource editing. For distribution, enable resource editing and configure Authenticode signing in Electron Builder. Install data lives under `%LOCALAPPDATA%\NexaplyxAI`, outside the install directory.
+## ☁️ Web Deployment
 
-### Local recruitment fixture
+Deploy the repository to **Vercel** using `web-app` as the root directory and the **Next.js** framework preset. No environment variables are required for the hosted app.
 
-In one PowerShell session, start `python -m uvicorn backend.tests.portal:app --host 127.0.0.1 --port 8765` from the project. Use the setup virtual environment or the Python interpreter with the project dependencies. In a second session:
-
-```powershell
-$env:NEXAPLYX_TEST_PORTAL = 'http://127.0.0.1:8765'
-$env:NEXAPLYX_DATA = Join-Path (Get-Location) 'build/demo-data'
-pwsh -File scripts/dev.ps1
+```bash
+npm --prefix web-app ci
+npm --prefix web-app run dev
+npm --prefix web-app run build
 ```
 
-Use a synthetic profile and paste `http://127.0.0.1:8765/jobs/1`. Approve after reviewing the generated PDF. The fixture creates a synthetic candidate account, confirms its activation through the fixture outbox, and reuses the account on a second job. The packaged app ignores the fixture override. Automated tests start a separate fixture with an ephemeral localhost port and substitute a Gemini result inside the test process.
+The hosted app uses browser storage; Gemini, Gmail and managed-browser workflows remain in the desktop app. The local paired web companion requires the desktop app to remain running.
 
-See [architecture, security and compatibility](docs/architecture.md) for implementation boundaries and verification.
+## 🔒 Privacy & Documentation
 
-Opt-in read-only integration checks use `NEXAPLYX_LIVE_GREENHOUSE_URL`, `NEXAPLYX_LIVE_GEMINI=1`, and `NEXAPLYX_LIVE_GMAIL=1`. Gemini and Gmail checks use credentials already configured in the app. The Gemini test makes a real inference request.
+Desktop data is stored under `%LOCALAPPDATA%\NexaplyxAI`. Selected profile facts are sent to Gemini for analysis; API usage may be billable. Gmail access is optional and read-only.
 
-Run `python scripts/smoke_web.py` after building the frontend to verify the Chrome companion using synthetic data. This smoke test requires Google Chrome installed locally.
+See [Architecture, Security & Compatibility](docs/architecture.md) for implementation and testing details.
 
-## Deploy the web app on Vercel
+---
 
-Import this GitHub repository into Vercel and set the **Root Directory** to `web-app`. Select the **Next.js** framework preset. Leave build and output settings at their defaults. This project contains the site and its public job lookup route in one Next.js deployment. It requires no environment variables.
+<div align="center">
 
-Run `npm --prefix web-app ci` and `npm --prefix web-app run build` to check the hosted project locally. Use `npm --prefix web-app run dev` for development.
+**⚡ NEXAPLYX AI — Your next opportunity, intelligently prepared.**
 
-The hosted app saves profiles and application statuses in the current browser. It imports public job pages from different sites and saves links when details require sign-in, JavaScript, or disallow automated reads. It also supports a printable resume and opens the original employer application. The Windows app continues to provide the local Gemini, Gmail, and managed-browser workflows.
+</div>
