@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, type FormEvent } from 'react'
+import { Footer, Header, Introduction, Platforms } from './site-ui'
 import type { Candidate, Posting, TrackedJob } from '../posting'
 
 const emptyProfile: Candidate = { name: '', email: '', facts: '' }
@@ -41,8 +42,12 @@ export default function Workspace() {
     try {
       localStorage.setItem('nexaplyx-jobs-v1', JSON.stringify(next))
       setJobs(next)
+      setError('')
+      return true
     } catch {
+      setMessage('')
       setError('The browser could not save the job list.')
+      return false
     }
   }
 
@@ -70,9 +75,10 @@ export default function Workspace() {
       if (!response.ok) throw new Error(posting.error ?? 'Could not load the posting.')
       const tracked = jobs.find(job => job.url === posting.url)
       const next: TrackedJob = { ...posting, status: tracked?.status ?? 'Preparing' }
-      saveJobs([next, ...jobs.filter(job => job.url !== posting.url)])
+      if (!saveJobs([next, ...jobs.filter(job => job.url !== posting.url)])) return
       setSelected(next.url)
       setUrl('')
+      setMessage('Posting saved to your tracker.')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not load the posting.')
     } finally {
@@ -80,10 +86,13 @@ export default function Workspace() {
     }
   }
 
-  return <main className="shell">
-    <header><div className="brand"><span aria-hidden="true">N</span>NEXAPLYX AI</div><span className="device">Browser workspace</span></header>
-    <section className="hero">
-      <h1>Job applications</h1>
+  return <div className="shell" id="top">
+    <Header />
+    <main>
+    <Introduction />
+    <Platforms />
+    <section className="hero" id="workspace" aria-labelledby="workspace-title">
+      <h2 id="workspace-title">Job applications</h2>
       <p>Review a public job posting, prepare your profile, and track your application.</p>
       <form className="search" onSubmit={addPosting}>
         <label htmlFor="url">Job posting URL</label>
@@ -95,7 +104,7 @@ export default function Workspace() {
     {message && !error && <p className="feedback" role="status">{message}</p>}
     <div className="grid">
       <section className="panel">
-        <h2>Tracked jobs</h2>
+        <h2>Tracked jobs <span className="job-count">{jobs.length}</span></h2>
         {jobs.length === 0 ? <p className="muted">Add a job to start tracking it.</p> : <ul className="jobs">
           {jobs.map(job => <li key={job.url}><button className="job" aria-pressed={job.url === selected} onClick={() => setSelected(job.url)}>
             <strong>{job.title}</strong><span>{job.company} · {job.status}</span>
@@ -110,11 +119,11 @@ export default function Workspace() {
             <select value={current.status} onChange={event => saveJobs(jobs.map(job => job.url === current.url ? { ...job, status: event.target.value as TrackedJob['status'] } : job))}>
               {statuses.map(status => <option key={status}>{status}</option>)}
             </select>
-          </label><a className="button" href={current.url} target="_blank" rel="noopener noreferrer">Open application ↗</a></div>
+          </label><a className="button" href={current.url} target="_blank" rel="noopener noreferrer">Open application</a></div>
           <div className="description">{current.importNotice && <p className="muted">{current.importNotice}</p>}{current.sections.map((paragraph, index) => <p key={index}>{paragraph}</p>)}</div>
         </> : <p className="muted">Select a tracked job to view the employer’s posting.</p>}
       </section>
-      <section className="panel profile">
+      <section className="panel profile" id="candidate-profile">
         <h2>Candidate profile</h2>
         <p className="muted">Your profile and tracker are saved in this browser.</p>
         <form onSubmit={saveProfile}>
@@ -126,6 +135,8 @@ export default function Workspace() {
         </form>
       </section>
     </div>
+    </main>
+    <Footer />
     {profile.name && <article className="resume"><h1>{profile.name}</h1><p>{profile.email}</p><h2>Experience and skills</h2><p>{profile.facts}</p></article>}
-  </main>
+  </div>
 }

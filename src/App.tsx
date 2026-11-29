@@ -1,16 +1,29 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Activity, ArrowUpRight, Bot, BriefcaseBusiness, FileText, Globe2, LayoutDashboard, ListOrdered, Mail, Settings, ShieldCheck, UserRound, Zap } from 'lucide-react'
+import { Activity, ArrowUpRight, Bot, BriefcaseBusiness, ChartNoAxesColumn, FileText, Globe2, LayoutDashboard, ListOrdered, Mail, MessageCircle, Settings, ShieldCheck, UserRound, Zap } from 'lucide-react'
 import './App.css'
+import { Analytics, type AnalyticsSummary } from './Analytics'
+import { outcomeLabels, type ApplicationOutcome } from './applicationOutcomes'
+import { InterviewPrep, type InterviewPlan } from './InterviewPrep'
 import { localWebAction } from './web'
 
 type Health = { model: string | null; gmail: boolean; profile_verified: boolean; tokens: number; test_portal: boolean }
-type Candidate = { name: string; email: string; facts: string[]; preferences: string; verified: boolean }
-type Job = { id: number; url: string; state: string; created: string; confirmation: string | null; document: string | null; error: string | null }
+type Candidate = { id: number | null; name: string; email: string; facts: string[]; preferences: string; verified: boolean }
+type Job = { id: number; url: string; state: string; created: string; confirmation: string | null; document: string | null; error: string | null; outcome: ApplicationOutcome | null }
 type Detail = Job & {
-  analysis: { company: string; title: string; location: string; summary: string; required_skills: string[] } | null
+  analysis: {
+    company: string; title: string; location: string; summary: string; required_skills: string[]
+    required_qualifications?: string[]
+    preferred_qualifications?: string[]
+    skill_coverage?: {
+      covered: number; total: number; percent: number
+      skills: { skill: string; evidence: string | null }[]
+    } | null
+  } | null
   frame?: { url: string; image: string }
   events: { message: string; created: string }[]
   evidence?: string
+  cover_letter?: string | null
+  screening: { question: string; answer: string | null } | null
 }
 type Inbox = { email: string; messages: { subject?: string; from?: string; date?: string }[] }
 type Theme = 'system' | 'dark' | 'light'
@@ -30,17 +43,18 @@ async function api<T>(action: string, payload?: unknown): Promise<T> {
 
 const navigation = [
   ['Dashboard', LayoutDashboard], ['Live Agent', Bot], ['Candidate Profile', UserRound],
-  ['Resume Studio', FileText], ['Applications', BriefcaseBusiness], ['Job Queue', ListOrdered],
-  ['Email Center', Mail], ['Settings', Settings],
+  ['Resume Studio', FileText], ['Applications', BriefcaseBusiness], ['Job Queue', ListOrdered], ['Analytics', ChartNoAxesColumn],
+  ['Interview Prep', MessageCircle], ['Email Center', Mail], ['Settings', Settings],
 ] as const
 type Page = typeof navigation[number][0]
-const blank: Candidate = { name: '', email: '', facts: [], preferences: '', verified: false }
+const blank: Candidate = { id: null, name: '', email: '', facts: [], preferences: '', verified: false }
 const labels: Record<string, string> = {
   queued: 'Queued', running: 'Preparing', paused: 'Paused', failed: 'Needs attention', review: 'Awaiting approval',
   manual: 'Ready for manual application', submitting: 'Submitting', uncertain: 'Submission uncertain',
-  applied: 'Applied', skipped: 'Skipped',
+  applied: 'Applied', skipped: 'Skipped', needs_answer: 'Screening answer needed',
 }
 const status = (job: Job) => labels[job.state] || job.state
+const canPrepareInterview = (job: Job) => Boolean(job.outcome || (job.state === 'applied' && job.confirmation))
 
 function App() {
   const [page, setPage] = useState<Page>('Dashboard')
@@ -48,6 +62,8 @@ function App() {
   const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem('theme') as Theme) || 'system')
   const [collapsed, setCollapsed] = useState(false)
   const [jobs, setJobs] = useState<Job[]>([])
+  const [summary, setSummary] = useState<AnalyticsSummary | null>(null)
+  const [interviewPlan, setInterviewPlan] = useState<InterviewPlan | null>(null)
   const [alerts, setAlerts] = useState(() => localStorage.getItem('job-alerts') === 'on')
   const lastStates = useRef<Map<number, string> | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
@@ -61,6 +77,7 @@ function App() {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [approval, setApproval] = useState(false)
+  const [profileTransfer, setProfileTransfer] = useState<'import' | 'export' | null>(null)
   const [assist, setAssist] = useState(false)
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
@@ -71,10 +88,10 @@ function App() {
   useEffect(() => { localStorage.setItem('theme', theme) }, [theme])
   useEffect(() => {
     const dialog = dialogRef.current
-    if (error || approval || assist) {
+    if (error || approval || assist || profileTransfer) {
       if (dialog && !dialog.open) dialog.showModal()
     } else if (dialog?.open) dialog.close()
-  }, [approval, assist, error])
+  }, [approval, assist, error, profileTransfer])
 
   const refresh = useCallback(async () => {
     const [state, list] = await Promise.all([api<Health>('health'), api<Job[]>('jobs')])
@@ -83,7 +100,7 @@ function App() {
     const previous = lastStates.current
     lastStates.current = new Map(list.map(job => [job.id, job.state]))
     if (alerts && previous) for (const job of list) {
-      if (previous.get(job.id) === job.state || !['applied', 'review', 'manual', 'failed', 'uncertain'].includes(job.state)) continue
+      if (previous.get(job.id) === job.state || !['applied', 'review', 'needs_answer', 'manual', 'failed', 'uncertain'].includes(job.state)) continue
       if (window.nexaplyx) void api('notify', { id: job.id }).catch(() => undefined)
       else if ('Notification' in window && Notification.permission === 'granted') {
         new Notification(status(job), { body: 'Open NEXAPLYX AI to review application #' + job.id + '.' })
@@ -97,6 +114,10 @@ function App() {
     const poll = async () => {
       try {
         await refresh()
+        if (page === 'Analytics') {
+          const current = await api<AnalyticsSummary>('analytics')
+          if (alive) setSummary(current)
+        }
         if (selected !== null) {
           const current = await api<Detail>('job', { id: selected })
           if (alive) {
@@ -113,7 +134,7 @@ function App() {
     }
     void poll()
     return () => { alive = false; window.clearTimeout(timer) }
-  }, [refresh, selected])
+  }, [page, refresh, selected])
 
   async function run(action: () => Promise<void>) {
     setBusy(true)
@@ -127,7 +148,8 @@ function App() {
     setPage(next)
     if (next === 'Candidate Profile') void run(async () => {
       const saved = await api<Candidate | null>('profile')
-      if (saved) { setProfile(saved); setFacts(saved.facts.join('\n')) }
+      setProfile(saved ?? blank)
+      setFacts(saved?.facts.join('\n') ?? '')
     })
   }
 
@@ -136,6 +158,23 @@ function App() {
     await api(action, { id })
     if (selected === id) setDetail(await api<Detail>('job', { id }))
   })
+  const recordOutcome = (id: number, stage: string) => void run(async () => {
+    setDetail(await api<Detail>('outcome', { id, stage: stage || null }))
+    setNotice('Application outcome saved.')
+  })
+  const prepareInterview = (id: number) => void run(async () => {
+    const plan = await api<InterviewPlan>('interview', { id })
+    setInterviewPlan(plan)
+    setPage('Interview Prep')
+  })
+  const answerScreening = (event: FormEvent<HTMLFormElement>, id: number) => {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    void run(async () => {
+      await api('answer', { id, answer: data.get('answer'), reusable: data.has('reusable') })
+      setDetail(await api<Detail>('job', { id }))
+    })
+  }
   const edit = (values: Partial<Candidate>) => setProfile(current => ({ ...current, verified: false, ...values }))
   const save = (event: FormEvent) => {
     event.preventDefault()
@@ -159,8 +198,13 @@ function App() {
   const importResume = () => void run(async () => {
     const result = await api<{ cancelled?: boolean; facts: string[] }>('importResume')
     if (!result.cancelled) {
+      if (page !== 'Candidate Profile') {
+        const saved = await api<Candidate | null>('profile')
+        setProfile({ ...(saved ?? blank), verified: false })
+      } else {
+        edit({})
+      }
       setFacts(result.facts.join('\n'))
-      edit({})
       setPage('Candidate Profile')
       setNotice('Resume text imported. Review each fact before verifying your profile.')
     }
@@ -180,7 +224,34 @@ function App() {
     setAlerts(true)
   }
 
-  const closeDialog = () => { setError(''); setApproval(false); setAssist(false) }
+  const closeDialog = () => { setError(''); setApproval(false); setAssist(false); setProfileTransfer(null) }
+  const transferProfile = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    const passphrase = form.get('passphrase')
+    const exporting = profileTransfer === 'export'
+    if (exporting && passphrase !== form.get('confirm')) {
+      const confirmation = event.currentTarget.elements.namedItem('confirm') as HTMLInputElement
+      confirmation.setCustomValidity('Enter the same passphrase in both fields.')
+      confirmation.reportValidity()
+      return
+    }
+    event.currentTarget.reset()
+    closeDialog()
+    void run(async () => {
+      if (exporting) {
+        const result = await api<{ saved?: boolean }>('exportProfile', { passphrase })
+        if (result.saved) setNotice('Encrypted profile exported.')
+      } else {
+        const result = await api<Omit<Candidate, 'id' | 'verified'> & { cancelled?: boolean }>('importProfile', { passphrase })
+        if (result.cancelled) return
+        setProfile({ name: result.name, email: result.email, facts: result.facts, preferences: result.preferences,
+          id: profile.id, verified: false })
+        setFacts(result.facts.join('\n'))
+        setNotice('Profile loaded into the editor. Review and verify it before saving.')
+      }
+    })
+  }
   const prepareInEdge = (event: FormEvent) => {
     event.preventDefault()
     if (!detail) return
@@ -193,13 +264,14 @@ function App() {
   }
 
   const complete = jobs.filter(job => job.state === 'applied').length
-  const attention = jobs.filter(job => ['failed', 'uncertain', 'review', 'manual'].includes(job.state)).length
+  const attention = jobs.filter(job => ['failed', 'uncertain', 'needs_answer', 'review'].includes(job.state) ||
+    (job.state === 'manual' && !job.outcome)).length
 
-  function jobRows(rows: Job[], empty: string) {
+  function jobRows(rows: Job[], empty: string, openInterview = false) {
     return rows.length ? <ul className="job-list">{rows.map(job =>
       <li key={job.id}>
-        <button className="job-link" onClick={() => inspect(job.id)}><span>{job.url}</span><small>{job.confirmation || job.created}</small></button>
-        <span className={job.state === 'applied' ? 'pill success' : 'pill'}>{status(job)}</span>
+        <button className="job-link" onClick={() => openInterview ? prepareInterview(job.id) : inspect(job.id)}><span>{job.url}</span><small>{job.confirmation || job.created}</small></button>
+        <span className={job.state === 'applied' ? 'pill success' : 'pill'}>{job.outcome ? outcomeLabels[job.outcome] : status(job)}</span>
       </li>)}</ul> : <p className="muted">{empty}</p>
   }
 
@@ -243,6 +315,11 @@ function App() {
             </section>
           </div>
         </>}
+        {page === 'Analytics' && <Analytics summary={summary} />}
+        {page === 'Interview Prep' && (interviewPlan ? <InterviewPrep plan={interviewPlan} chooseAnother={() => setInterviewPlan(null)} /> :
+          <section className="panel"><h2>Choose a submitted application</h2>
+            {jobRows(jobs.filter(canPrepareInterview), 'Record an outcome or obtain a verified submission to prepare for an interview.', true)}
+          </section>)}
         {page === 'Candidate Profile' && <form className="panel form" onSubmit={save}>
           <div className="section-heading"><h2>Verified candidate information</h2><button type="button" onClick={importResume} disabled={busy}>Import resume</button></div>
           <div className="fields"><label>Full name<input required maxLength={160} value={profile.name} onChange={e => edit({ name: e.target.value })} /></label>
@@ -251,15 +328,47 @@ function App() {
             <textarea required rows={10} value={facts} onChange={e => { setFacts(e.target.value); edit({}) }} /></label>
           <label>Job preferences<textarea rows={3} value={profile.preferences} onChange={e => edit({ preferences: e.target.value })} /></label>
           <label className="check"><input type="checkbox" checked={profile.verified} onChange={e => edit({ verified: e.target.checked })} /> I verified the information above.</label>
-          <button className="primary" disabled={busy}>Save profile</button>
+          <div className="actions">
+            <button className="primary" disabled={busy}>Save profile</button>
+            <button type="button" disabled={busy || profile.id === null} onClick={() => setProfileTransfer('export')}>Export encrypted profile</button>
+            <button type="button" disabled={busy || !health} onClick={() => setProfileTransfer('import')}>Import encrypted profile</button>
+          </div>
         </form>}
         {page === 'Live Agent' && (detail ? <div className="workspace">
           <section className="panel"><span className="pill">{status(detail)}</span><h2>{detail.analysis?.title || 'Application'}</h2>
             {detail.analysis && <><p>{detail.analysis.company} · {detail.analysis.location}</p><p className="muted">{detail.analysis.summary}</p>
-            <h3>Required skills</h3><ul>{detail.analysis.required_skills.map((skill, index) => <li key={index}>{skill}</li>)}</ul></>}
+            <h3>Required skills</h3>
+            {detail.analysis.skill_coverage ? <>
+              <p><strong>{detail.analysis.skill_coverage.percent}% estimated skill coverage</strong> · {detail.analysis.skill_coverage.covered} of {detail.analysis.skill_coverage.total} skills mentioned in your verified profile</p>
+              <ul>{detail.analysis.skill_coverage.skills.map(({ skill, evidence }) => <li key={skill}>
+                <strong>{skill}</strong><div className="muted">{evidence ?? 'No matching mention in this profile'}</div>
+              </li>)}</ul>
+            </> : detail.analysis.required_skills.length ?
+              <ul>{detail.analysis.required_skills.map((skill, index) => <li key={index}>{skill}</li>)}</ul> :
+              <p className="muted">No required technical skills extracted.</p>}
+            {!!detail.analysis.required_qualifications?.length && <><h3>Required qualifications to review</h3>
+              <ul>{detail.analysis.required_qualifications.map((item, index) => <li key={index}>{item}</li>)}</ul></>}
+            {!!detail.analysis.preferred_qualifications?.length && <><h3>Preferred qualifications</h3>
+              <ul>{detail.analysis.preferred_qualifications.map((item, index) => <li key={index}>{item}</li>)}</ul></>}
+            </>}
             {detail.confirmation && <p>Portal reference <strong>{detail.confirmation}</strong></p>}
+            {['manual', 'applied', 'uncertain'].includes(detail.state) && <label className="outcome-field">
+              Recorded outcome
+              <select disabled={busy} value={detail.outcome ?? ''} onChange={event => recordOutcome(detail.id, event.target.value)}>
+                <option value="">{detail.confirmation ? 'Use verified submission' : 'No outcome recorded'}</option>
+                {Object.entries(outcomeLabels).map(([stage, label]) => <option key={stage} value={stage}>{label}</option>)}
+              </select>
+            </label>}
+            {detail.screening && detail.state === 'needs_answer' && <form key={detail.id} onSubmit={event => answerScreening(event, detail.id)}>
+              <label>{detail.screening.question}<input name="answer" required maxLength={200} /></label>
+              <label className="check"><input type="checkbox" name="reusable" /> Reuse for this question on the test portal with this profile version</label>
+              <button className="primary" disabled={busy}>Save answer</button>
+            </form>}
+            {detail.screening?.answer && <p>{detail.screening.question} <strong>{detail.screening.answer}</strong></p>}
             <div className="actions">
+              {canPrepareInterview(detail) && <button disabled={busy} onClick={() => prepareInterview(detail.id)}>Prepare for interview</button>}
               {detail.document && <button onClick={() => act('openDocument', detail.id)}>Open resume PDF</button>}
+              {detail.cover_letter && <button onClick={() => act('openCoverLetter', detail.id)}>Open cover letter PDF</button>}
               {detail.evidence && <button onClick={() => act('openEvidence', detail.id)}>Open evidence</button>}
               {detail.state === 'manual' && <>
                 <button className="primary" disabled={busy} onClick={() => { setAttachResume(false); setAssist(true) }}>Fill contact details in Edge</button>
@@ -268,7 +377,7 @@ function App() {
               {detail.state === 'review' && <button className="primary" onClick={() => setApproval(true)}>Review approval</button>}
               {['running', 'submitting'].includes(detail.state) && <button disabled={busy} onClick={() => act('pause', detail.id)}>Stop run</button>}
               {['queued', 'paused', 'failed'].includes(detail.state) && <button disabled={busy} onClick={() => act('start', detail.id)}>{detail.state === 'queued' ? 'Start' : 'Resume preparation'}</button>}
-              {['queued', 'paused', 'failed', 'review', 'manual'].includes(detail.state) && <button disabled={busy} onClick={() => act('skip', detail.id)}>Skip</button>}
+              {['queued', 'paused', 'failed', 'needs_answer', 'review', 'manual'].includes(detail.state) && <button disabled={busy} onClick={() => act('skip', detail.id)}>Skip</button>}
             </div>
           </section>
           <section className="panel browser"><div className="address"><Globe2 size={15} />{detail.frame?.url || detail.url}</div>
@@ -279,7 +388,7 @@ function App() {
           </section>
         </div> : <section className="panel"><h2>Select an application</h2>{jobRows(jobs, 'Start from the dashboard to see agent activity.')}</section>)}
         {page === 'Applications' && <section className="panel"><h2>Application history</h2>{jobRows(jobs, 'No applications tracked yet.')}</section>}
-        {page === 'Job Queue' && <section className="panel"><h2>Queued and interrupted jobs</h2>{jobRows(jobs.filter(job => ['queued', 'paused', 'running', 'failed', 'review', 'manual', 'submitting'].includes(job.state)), 'No jobs awaiting action.')}</section>}
+        {page === 'Job Queue' && <section className="panel"><h2>Queued and interrupted jobs</h2>{jobRows(jobs.filter(job => ['queued', 'paused', 'running', 'failed', 'needs_answer', 'review', 'manual', 'submitting'].includes(job.state)), 'No jobs awaiting action.')}</section>}
         {page === 'Resume Studio' && <section className="panel"><div className="section-heading"><h2>Generated resumes</h2><button onClick={importResume} disabled={busy}>Import resume</button></div>
           {jobRows(jobs.filter(job => job.document), 'Tailored resumes appear here after a job is analyzed.')}</section>}
         {page === 'Settings' && <div className="columns settings">
@@ -295,6 +404,17 @@ function App() {
               void run(async () => { await api('model', { model }) })
             }}>{models.map(model => <option key={model}>{model}</option>)}</select></label>}
           </section>
+          {window.nexaplyx && <section className="panel"><h2>Chrome extension</h2>
+            <p>Pair the extension to start and track jobs using this local agent.</p>
+            <div className="actions"><button disabled={busy} onClick={() => void run(async () => {
+              await api('pairChrome')
+              setNotice('Pairing code copied. Paste it in the Chrome extension within two minutes.')
+            })}>Copy Chrome pairing code</button>
+            <button disabled={busy} onClick={() => void run(async () => {
+              await api('revokeChrome')
+              setNotice('Chrome sessions and unused pairing codes revoked.')
+            })}>Revoke Chrome sessions</button></div>
+          </section>}
           <section className="panel"><h2>Appearance and privacy</h2><label>Theme<select value={theme} onChange={e => setTheme(e.target.value as Theme)}><option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option></select></label>
             <p>Gemini processes posting text and verified candidate facts. The app uses your Google API project and its billing settings.</p>
             <button onClick={() => void toggleAlerts()}>{alerts ? 'Disable application alerts' : 'Enable application alerts'}</button>
@@ -313,15 +433,26 @@ function App() {
       </div>
     </main>
     <dialog ref={dialogRef} onCancel={closeDialog} aria-labelledby="dialog-title">
-      <h2 id="dialog-title">{error ? 'Action needs attention' : assist ? 'Confirm contact details' : 'Approve test submission'}</h2>
-      {!error && assist ? <form onSubmit={prepareInEdge}>
+      <h2 id="dialog-title">{error ? 'Action needs attention' : profileTransfer === 'export' ? 'Export encrypted profile' :
+        profileTransfer === 'import' ? 'Import encrypted profile' : assist ? 'Confirm contact details' : 'Approve test submission'}</h2>
+      {!error && profileTransfer ? <form key={profileTransfer} onSubmit={transferProfile}>
+        <p>{profileTransfer === 'export' ? 'Export the saved profile. Keep the passphrase to open the file on another computer.' :
+          'Open an encrypted profile in the editor. Review the fields and save to apply it.'}</p>
+        <label>Passphrase<input autoFocus name="passphrase" type="password" required minLength={12} maxLength={256}
+          autoComplete={profileTransfer === 'export' ? 'new-password' : 'off'}
+          onChange={event => (event.currentTarget.form?.elements.namedItem('confirm') as HTMLInputElement | null)?.setCustomValidity('')} /></label>
+        {profileTransfer === 'export' && <label>Confirm passphrase<input name="confirm" type="password" required minLength={12} maxLength={256}
+          autoComplete="new-password" onChange={event => event.target.setCustomValidity('')} /></label>}
+        <div className="actions"><button type="button" onClick={closeDialog}>Cancel</button>
+          <button className="primary">{profileTransfer === 'export' ? 'Save encrypted file' : 'Choose profile file'}</button></div>
+      </form> : !error && assist ? <form onSubmit={prepareInEdge}>
         <p>Edge will fill these names and the verified email used to prepare this application. Review the application and submit it in Edge.</p>
         <label>First name<input autoFocus required maxLength={160} value={firstName} onChange={event => setFirstName(event.target.value)} /></label>
         <label>Last name<input required maxLength={160} value={lastName} onChange={event => setLastName(event.target.value)} /></label>
         <label className="check"><input type="checkbox" checked={attachResume} onChange={event => setAttachResume(event.target.checked)} /> Attach the generated resume PDF to this application</label>
         <div className="actions"><button type="button" onClick={closeDialog}>Cancel</button><button className="primary" disabled={!firstName.trim() || !lastName.trim()}>Open and fill</button></div>
       </form> : <>
-        <p>{error || 'Submit the verified profile and generated resume to the local recruitment test portal?'}</p>
+        <p>{error || 'Submit the verified profile and generated resume, along with the generated cover letter if the local recruitment test portal requires it?'}</p>
         <div className="actions"><button autoFocus onClick={closeDialog}>{error ? 'Dismiss' : 'Cancel'}</button>
           {!error && approval && detail && <button className="primary" onClick={() => { setApproval(false); act('submit', detail.id) }}>Approve and submit</button>}</div>
       </>}

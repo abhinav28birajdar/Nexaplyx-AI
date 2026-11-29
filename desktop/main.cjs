@@ -1,7 +1,7 @@
-const { app, BrowserWindow, dialog, globalShortcut, ipcMain, Notification, shell } = require('electron')
+const { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Notification, shell } = require('electron')
 const { spawn } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
-const { readFile, stat } = require('node:fs/promises')
+const { readFile, stat, writeFile } = require('node:fs/promises')
 const path = require('node:path')
 const readline = require('node:readline')
 const { pathToFileURL } = require('node:url')
@@ -17,7 +17,7 @@ const renderer = app.isPackaged
 
 function startBackend() {
   token = randomBytes(32).toString('hex')
-  const env = { ...process.env, NEXAPLYX_API_TOKEN: token }
+  const env = { ...process.env, NEXAPLYX_API_TOKEN: token, NEXAPLYX_ENABLE_CHROME: '1' }
   if (app.isPackaged) {
     delete env.NEXAPLYX_TEST_PORTAL
     delete env.NEXAPLYX_DATA
@@ -56,6 +56,7 @@ async function request(method, route, data, extraHeaders = {}) {
 
 const allowed = {
   health: ['GET', '/health'], profile: ['GET', '/api/profile'], saveProfile: ['PUT', '/api/profile'],
+  analytics: ['GET', '/api/analytics'],
   jobs: ['GET', '/api/jobs'], enqueue: ['POST', '/api/jobs'],
   connectGemini: ['POST', '/api/gemini/connect'], models: ['GET', '/api/gemini/models'],
   model: ['PUT', '/api/gemini/model'], disconnectGemini: ['DELETE', '/api/gemini'],
@@ -93,6 +94,29 @@ async function pickFile(gmail) {
     : request('POST', '/api/resume/import', data, { 'x-document-name': 'resume' + path.extname(file).toLowerCase() })
 }
 
+async function transferProfile(action, passphrase) {
+  const filters = [{ name: 'Encrypted NEXAPLYX profile', extensions: ['nxprofile'] }]
+  if (action === 'exportProfile') {
+    const target = await dialog.showSaveDialog(mainWindow, { defaultPath: 'nexaplyx-profile.nxprofile', filters })
+    if (target.canceled) return { cancelled: true }
+    const { backup } = await request('POST', '/api/profile/backup/export', { passphrase })
+    try {
+      await writeFile(target.filePath, backup, { encoding: 'utf8', flag: 'wx' })
+    } catch (error) {
+      if (error.code === 'EEXIST') throw new Error('Choose a new filename for the encrypted profile.')
+      throw error
+    }
+    return { saved: true }
+  }
+  const selected = await dialog.showOpenDialog(mainWindow, { filters, properties: ['openFile'] })
+  if (selected.canceled) return { cancelled: true }
+  const file = selected.filePaths[0]
+  const info = await stat(file)
+  if (!info.isFile() || info.size > 1400000) throw new Error('Choose an encrypted profile file smaller than 1.4 MB.')
+  const backup = await readFile(file, 'utf8')
+  return request('POST', '/api/profile/backup/preview', { passphrase, backup })
+}
+
 ipcMain.handle('nexaplyx:request', async (event, action, payload) => {
   if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame
       || event.senderFrame.url !== renderer) return { error: 'Untrusted desktop frame.' }
@@ -102,18 +126,30 @@ ipcMain.handle('nexaplyx:request', async (event, action, payload) => {
       const [method, route] = allowed[action]
       return { data: await request(method, route, method === 'GET' ? undefined : payload) }
     }
+    if (action === 'pairChrome') {
+      const result = await request('POST', '/api/chrome/pair')
+      clipboard.writeText(result.code)
+      const copied = result.code
+      setTimeout(() => { if (clipboard.readText() === copied) clipboard.clear() }, 120000).unref()
+      return { data: null }
+    }
+    if (action === 'revokeChrome') return { data: await request('POST', '/api/chrome/revoke') }
     if (action === 'openWeb') {
       const pairing = await request('POST', '/api/web/pair')
       await shell.openExternal(endpoint + '/#pair=' + encodeURIComponent(pairing.code))
       return { data: null }
     }
     if (action === 'importResume' || action === 'connectGmail') return { data: await pickFile(action === 'connectGmail') }
+    if (action === 'importProfile' || action === 'exportProfile') return { data: await transferProfile(action, payload?.passphrase) }
     if (!Number.isSafeInteger(payload?.id) || payload.id < 1) throw new Error('Invalid application ID.')
     const route = '/api/jobs/' + payload.id
+    if (action === 'interview') return { data: await request('GET', route + '/interview') }
+    if (action === 'outcome') return { data: await request('PUT', route + '/outcome', { stage: payload.stage }) }
     if (action === 'assist') return { data: await request('POST', route + '/assist', { first_name: payload.first_name, last_name: payload.last_name, attach_resume: payload.attach_resume }) }
+    if (action === 'answer') return { data: await request('POST', route + '/answer', { answer: payload.answer, reusable: payload.reusable }) }
     if (action === 'notify') {
       const job = await request('GET', route)
-      const states = { applied: 'Application confirmed', review: 'Application ready for approval', manual: 'Application ready in NEXAPLYX AI', failed: 'Application needs attention', uncertain: 'Verify the submission result' }
+      const states = { applied: 'Application confirmed', review: 'Application ready for approval', needs_answer: 'Screening answer needed', manual: 'Application ready in NEXAPLYX AI', failed: 'Application needs attention', uncertain: 'Verify the submission result' }
       if (Object.hasOwn(states, job.state) && Notification.isSupported()) {
         new Notification({ title: states[job.state], body: 'Open NEXAPLYX AI to review application #' + job.id + '.' }).show()
       }
@@ -121,8 +157,9 @@ ipcMain.handle('nexaplyx:request', async (event, action, payload) => {
     }
     if (action === 'job') return { data: await request('GET', route) }
     if (['start', 'submit', 'pause', 'skip'].includes(action)) return { data: await request('POST', route + '/' + action) }
-    if (action === 'openDocument' || action === 'openEvidence') {
-      const result = await request('GET', route + '/file/' + (action === 'openDocument' ? 'document' : 'evidence'))
+    const fileKinds = { openDocument: 'document', openCoverLetter: 'cover_letter', openEvidence: 'evidence' }
+    if (Object.hasOwn(fileKinds, action)) {
+      const result = await request('GET', route + '/file/' + fileKinds[action])
       const error = await shell.openPath(result.path)
       if (error) throw new Error('Windows could not open this file.')
       return { data: null }

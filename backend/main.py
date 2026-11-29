@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import socket
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import uuid4
@@ -11,12 +12,13 @@ from uuid import uuid4
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
-from backend import browser, documents, integrations, store, web_companion, workflow
+from backend import analytics, browser, chrome_bridge, documents, integrations, interview, profile_backup, store, web_companion, workflow
 
 TOKEN = os.environ.get("NEXAPLYX_API_TOKEN", "")
 configuration_lock = asyncio.Lock()
+backup_lock = asyncio.Lock()
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
@@ -40,7 +42,9 @@ async def authenticate(request, call_next):
     public = (request.method == "GET" and (path == "/" or path.startswith("/assets/"))) or (
         request.method == "POST" and path == "/web/exchange")
     desktop = bool(TOKEN and hmac.compare_digest(supplied.encode(), f"Bearer {TOKEN}".encode()))
-    if not (public or desktop or (path != "/api/web/pair" and web_companion.authorized(request))):
+    native = path == "/api/chrome/message" and chrome_bridge.authorize_host(request)
+    desktop_only = path in {"/api/web/pair", "/api/chrome/pair", "/api/chrome/revoke", "/api/chrome/message"}
+    if not (public or desktop or native or (not desktop_only and web_companion.authorized(request))):
         return JSONResponse({"detail": "Open the web app from the desktop to pair this browser."}, status_code=401)
     request.state.desktop = desktop
     response = await call_next(request)
@@ -84,6 +88,7 @@ async def web_exchange(request: Request, pairing: PairingCode):
 
 
 class Candidate(BaseModel):
+    id: int | None = Field(default=None, ge=1)
     name: str = Field(min_length=1, max_length=160)
     email: str = Field(min_length=5, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     facts: list[str] = Field(min_length=1, max_length=150)
@@ -191,17 +196,63 @@ def get_profile():
     return workflow.profile()
 
 
-@app.put("/api/profile")
-def put_profile(candidate: Candidate):
-    data = candidate.model_dump(exclude={"verified"})
+def candidate_fields(candidate):
+    data = candidate.model_dump(exclude={"id", "verified"})
     data["name"] = data["name"].strip()
     data["facts"] = [fact.strip() for fact in data["facts"] if fact.strip()]
     if not data["name"] or not data["facts"] or any(len(fact) > 1000 for fact in data["facts"]):
         raise HTTPException(422, "Enter your name and at least one candidate fact of up to 1,000 characters.")
+    return data
+
+
+@app.put("/api/profile")
+def put_profile(candidate: Candidate):
+    data = candidate_fields(candidate)
     with store.connection() as db:
+        if "id" in candidate.model_fields_set:
+            db.execute("BEGIN IMMEDIATE")
+            latest = db.execute("SELECT MAX(id) FROM profiles").fetchone()[0]
+            if candidate.id != latest:
+                raise HTTPException(409, "The profile changed in another workspace. Reopen Candidate Profile to load the latest version.")
         row = db.execute("INSERT INTO profiles(data,verified) VALUES (?,?) RETURNING id",
                          (json.dumps(data), candidate.verified)).fetchone()
     return workflow.profile(row["id"])
+
+
+class BackupPassphrase(BaseModel):
+    passphrase: str = Field(min_length=12, max_length=256)
+
+
+class ImportBackup(BackupPassphrase):
+    backup: str = Field(min_length=1, max_length=profile_backup.MAX_BACKUP_LENGTH)
+
+
+@app.post("/api/profile/backup/export")
+async def export_backup(options: BackupPassphrase):
+    current = workflow.profile()
+    if not current:
+        raise HTTPException(409, "Save a profile before exporting it.")
+    if backup_lock.locked():
+        raise HTTPException(409, "A profile transfer is already running.")
+    fields = candidate_fields(Candidate.model_validate(current))
+    async with backup_lock:
+        backup = await asyncio.to_thread(profile_backup.seal, fields, options.passphrase)
+    return {"backup": backup}
+
+
+@app.post("/api/profile/backup/preview")
+async def preview_backup(options: ImportBackup):
+    if backup_lock.locked():
+        raise HTTPException(409, "A profile transfer is already running.")
+    async with backup_lock:
+        try:
+            fields = await asyncio.to_thread(profile_backup.unseal, options.backup, options.passphrase)
+            candidate = Candidate.model_validate(fields)
+        except profile_backup.BackupError as error:
+            raise HTTPException(422, str(error)) from None
+        except ValidationError:
+            raise HTTPException(422, "The profile file contains invalid candidate information.") from None
+    return candidate_fields(candidate)
 
 
 @app.post("/api/resume/import")
@@ -228,7 +279,13 @@ async def import_resume(request: Request):
 def get_jobs():
     with store.connection() as db:
         return [dict(row) for row in db.execute(
-            "SELECT id,url,state,created,confirmation,error,document FROM jobs ORDER BY id DESC")]
+            """SELECT j.id,j.url,j.state,j.created,j.confirmation,j.error,j.document,o.stage AS outcome
+               FROM jobs j LEFT JOIN application_outcomes o ON o.job_id=j.id ORDER BY j.id DESC""")]
+
+
+@app.get("/api/analytics")
+def get_analytics():
+    return analytics.summary()
 
 
 @app.post("/api/jobs")
@@ -255,6 +312,77 @@ def get_job(job_id: int):
     return {**workflow.job(job_id), "frame": workflow.frames.get(job_id)}
 
 
+@app.get("/api/jobs/{job_id}/interview")
+def interview_prep(job_id: int):
+    current = workflow.job(job_id)
+    if not (current["outcome"] or (current["state"] == "applied" and current["confirmation"])):
+        raise HTTPException(409, "Record a submitted application or outcome to open interview preparation.")
+    candidate = workflow.profile(current["profile_id"]) if current["profile_id"] else None
+    if not current["analysis"] or not candidate or not candidate["verified"]:
+        raise HTTPException(409, "Interview preparation requires saved job analysis and a verified application profile.")
+    return interview.preparation(current["analysis"], candidate)
+
+
+class ChromeMessage(BaseModel):
+    version: int
+    id: str = Field(pattern=rf"^{chrome_bridge.REQUEST_ID_PATTERN}$")
+    action: str = Field(min_length=1, max_length=24)
+    session: str = Field(default="", max_length=64)
+    code: str = Field(default="", max_length=64)
+    url: str = Field(default="", max_length=3000)
+    job_id: int = Field(default=0, ge=0)
+
+
+@app.post("/api/chrome/pair")
+async def chrome_pair():
+    code = chrome_bridge.pairing_code()
+    if not code:
+        raise HTTPException(429, "Wait for an unused Chrome pairing code to expire.")
+    return {"code": code}
+
+
+@app.post("/api/chrome/revoke")
+async def chrome_revoke():
+    chrome_bridge.sessions.clear()
+    chrome_bridge.pairings.clear()
+    return {"revoked": True}
+
+
+@app.post("/api/chrome/message")
+async def chrome_message(request: Request, message: ChromeMessage):
+    if message.version != chrome_bridge.PROTOCOL or not chrome_bridge.authorize_host(request):
+        raise HTTPException(403, "This route requires the Native Messaging host.")
+    if message.action == "pair":
+        session = chrome_bridge.pair(message.code)
+        if not session:
+            raise HTTPException(401, "Pairing code expired or was already used. Copy a new code in the desktop app.")
+        return {"session": session}
+    authorization_error = chrome_bridge.authorize_command(message.session, message.action, message.id)
+    if authorization_error == 401:
+        raise HTTPException(401, "Pair Chrome with the desktop app first.")
+    if authorization_error == 409:
+        raise HTTPException(409, "This Chrome command was already received. Check the application status.")
+    if message.action == "disconnect":
+        chrome_bridge.sessions.pop(message.session, None)
+        return {"disconnected": True}
+    if message.action == "dashboard":
+        return {"code": web_companion.new_pair(), "port": request.url.port}
+    if message.action == "status":
+        service = health()
+        with store.connection() as db:
+            jobs = [dict(row) for row in db.execute(
+                "SELECT id, url, state, confirmation FROM jobs ORDER BY id DESC LIMIT 8")]
+        return {"profile_verified": service["profile_verified"], "gemini_configured": bool(service["model"]),
+                "fixture": service["test_portal"], "jobs": jobs}
+    if message.action == "start":
+        return await add_jobs(URLs(urls=[message.url]))
+    if message.action in ("pause", "resume") and message.job_id:
+        action = "start" if message.action == "resume" else "pause"
+        changed = await control(message.job_id, action)
+        return {"id": changed["id"], "state": changed["state"]}
+    raise HTTPException(400, "Unsupported extension action.")
+
+
 class ContactNames(BaseModel):
     first_name: str = Field(min_length=1, max_length=160, pattern=r"^\S(?:[^\r\n]*\S)?$")
     last_name: str = Field(min_length=1, max_length=160, pattern=r"^\S(?:[^\r\n]*\S)?$")
@@ -279,6 +407,41 @@ async def stop_assist():
     return {"closed": bool(tasks)}
 
 
+class ScreeningAnswer(BaseModel):
+    answer: str = Field(min_length=1, max_length=200)
+    reusable: bool = False
+
+
+class ApplicationOutcome(BaseModel):
+    stage: str | None = Field(max_length=24)
+
+
+@app.put("/api/jobs/{job_id}/outcome")
+async def save_outcome(job_id: int, outcome: ApplicationOutcome):
+    current = workflow.job(job_id)
+    if current["state"] not in {"manual", "applied", "uncertain"}:
+        raise HTTPException(409, "Record an outcome after application preparation or submission.")
+    if outcome.stage is not None and outcome.stage not in analytics.STAGES:
+        raise HTTPException(422, "Choose a supported application outcome.")
+    with store.connection() as db:
+        if outcome.stage is None:
+            db.execute("DELETE FROM application_outcomes WHERE job_id=?", (job_id,))
+        else:
+            db.execute(
+                """INSERT INTO application_outcomes(job_id,stage) VALUES (?,?)
+                   ON CONFLICT(job_id) DO UPDATE SET stage=excluded.stage""", (job_id, outcome.stage),
+            )
+    return workflow.job(job_id)
+
+
+@app.post("/api/jobs/{job_id}/answer")
+async def answer_screening(job_id: int, response: ScreeningAnswer):
+    answer = response.answer.strip()
+    if not answer or any(not char.isprintable() for char in answer):
+        raise HTTPException(422, "Enter a screening answer on a single line.")
+    return workflow.save_screening_answer(job_id, answer, response.reusable)
+
+
 @app.post("/api/jobs/{job_id}/{action}")
 async def control(job_id: int, action: str):
     current = workflow.job(job_id)
@@ -293,7 +456,7 @@ async def control(job_id: int, action: str):
             workflow.workers.pop(job_id)
             state = "uncertain" if current["state"] == "submitting" else "paused"
             workflow.update(job_id, state, "Run interrupted before it could complete.")
-    elif action == "skip" and current["state"] in ("queued", "paused", "failed", "review", "manual"):
+    elif action == "skip" and current["state"] in ("queued", "paused", "failed", "needs_answer", "review", "manual"):
         workflow.update(job_id, "skipped", "Application skipped.")
         workflow.launch_next()
     else:
@@ -304,7 +467,7 @@ async def control(job_id: int, action: str):
 @app.get("/api/jobs/{job_id}/file/{kind}")
 def job_file(request: Request, job_id: int, kind: str):
     current = workflow.job(job_id)
-    if kind not in ("document", "evidence") or not current[kind]:
+    if kind not in ("document", "cover_letter", "evidence") or not current[kind]:
         raise HTTPException(404, "This file is unavailable.")
     path = browser.attachment(current[kind])
     if request.state.desktop:
@@ -313,6 +476,9 @@ def job_file(request: Request, job_id: int, kind: str):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1].startswith("chrome-extension://"):
+        raise SystemExit(chrome_bridge.native_main())
+
     import uvicorn
 
     if not TOKEN:
@@ -322,6 +488,12 @@ if __name__ == "__main__":
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         listener.bind(("127.0.0.1", 0))
         listener.listen(128)
-        print(f"NEXAPLYX_PORT={listener.getsockname()[1]}", flush=True)
-        uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning", ws="none",
-                                      loop="asyncio", http="h11")).run(sockets=[listener])
+        port = listener.getsockname()[1]
+        if os.environ.get("NEXAPLYX_ENABLE_CHROME") == "1":
+            chrome_bridge.publish(port)
+        print(f"NEXAPLYX_PORT={port}", flush=True)
+        try:
+            uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning", ws="none",
+                                          loop="asyncio", http="h11")).run(sockets=[listener])
+        finally:
+            chrome_bridge.remove_endpoint()

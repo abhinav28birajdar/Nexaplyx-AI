@@ -108,7 +108,11 @@ async def posting(url, frame):
         browser, page = await open_demo(playwright, url)
         try:
             await frame(page)
-            return (await page.locator("main").inner_text())[:30000]
+            question = page.get_by_test_id("screening-question")
+            label = await question.inner_text() if await question.count() else None
+            if label is not None and not 1 <= len(label.strip()) <= 200:
+                raise WorkflowError("The fixture disclosed an invalid screening question.")
+            return (await page.locator("main").inner_text())[:30000], label.strip() if label else None
         finally:
             await browser.close()
 
@@ -146,8 +150,16 @@ async def submit_demo(job, profile, frame):
             await page.get_by_role("link", name="Apply").click()
             await authenticate_fixture(page, job["url"], profile["email"])
             await page.get_by_label("Full name").fill(profile["name"])
+            screening = job["screening"]
+            if screening:
+                await page.get_by_label(screening["question"], exact=True).fill(screening["answer"])
             await page.get_by_role("button", name="Continue").click()
             await page.get_by_label("Resume PDF").set_input_files(attachment(job["document"]))
+            cover_letter = page.get_by_label("Cover letter PDF", exact=True)
+            if await cover_letter.count():
+                if not job["cover_letter"]:
+                    raise WorkflowError("The portal requires a cover letter PDF, and this preparation has no cover letter.")
+                await cover_letter.set_input_files(attachment(job["cover_letter"]))
             await frame(page)
             await page.get_by_role("button", name="Submit application").click()
             reference = await page.get_by_test_id("confirmation-reference").inner_text()

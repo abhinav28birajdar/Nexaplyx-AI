@@ -5,13 +5,22 @@ from html import escape
 from secrets import token_urlsafe
 from uuid import uuid4
 
-from fastapi import FastAPI, Form, Request, UploadFile
+from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 app = FastAPI()
 receipts = {}
 accounts = {}
 sessions = {}
+SCREENING = "What is your notice period?"
+
+
+def screening_required(job_id):
+    return job_id in {101, 102, 103}
+
+
+def cover_letter_required(job_id):
+    return job_id == 104
 
 
 def digest(password, salt):
@@ -77,9 +86,10 @@ def activated_email(request):
 
 @app.get("/jobs/{job_id}", response_class=HTMLResponse)
 def posting(job_id: int):
+    screening = f'<p data-testid="screening-question">{SCREENING}</p>' if screening_required(job_id) else ""
     return f"""<main><h1>Software Engineer</h1><p>Nexaplyx Test Recruitment</p>
     <p>Remote. Build accessible interfaces and maintain Python services.</p>
-    <a href="/jobs/{job_id}/apply">Apply</a></main>"""
+    {screening}<a href="/jobs/{job_id}/apply">Apply</a></main>"""
 
 
 @app.get("/jobs/{job_id}/apply", response_class=HTMLResponse)
@@ -90,30 +100,39 @@ def apply(job_id: int, request: Request):
     activation = accounts[email]["activation"]
     if activation:
         return f'<main><h1>Fixture outbox</h1><a href="/jobs/{job_id}/activate?code={activation}">Activate candidate account</a></main>'
+    screening = f'<label>{SCREENING}<input name="notice" required maxlength="200"></label>' if screening_required(job_id) else ""
     return f"""<main><h1>Candidate details</h1><form method="post" action="/jobs/{job_id}/review">
     <label>Full name<input name="name" required></label>
+    {screening}
     <p>Signed in as {escape(email)}</p>
     <button>Continue</button></form></main>"""
 
 
 @app.post("/jobs/{job_id}/review", response_class=HTMLResponse)
-def review(job_id: int, request: Request, name: str = Form()):
+def review(job_id: int, request: Request, name: str = Form(), notice: str = Form(default="")):
     email = activated_email(request)
     if not email:
         return HTMLResponse("<main>Activate your candidate account first.</main>", status_code=403)
-    return f"""<main><h1>Review your application</h1><p>{escape(name)}</p>
+    if screening_required(job_id) and not 1 <= len(notice.strip()) <= 200:
+        return HTMLResponse("<main>Enter a valid notice period.</main>", status_code=422)
+    cover_letter = ('<label>Cover letter PDF<input name="cover_letter" type="file" accept=".pdf" required></label>'
+                    if cover_letter_required(job_id) else "")
+    return f"""<main><h1>Review your application</h1><p>{escape(name)}</p><p>{escape(notice)}</p>
     <form method="post" enctype="multipart/form-data" action="/jobs/{job_id}/submit">
     <label>Resume PDF<input name="resume" type="file" accept=".pdf" required></label>
+    {cover_letter}
     <button>Submit application</button></form></main>"""
 
 
 @app.post("/jobs/{job_id}/submit", response_class=HTMLResponse)
-async def submit(job_id: int, request: Request, resume: UploadFile):
+async def submit(job_id: int, request: Request, resume: UploadFile, cover_letter: UploadFile | None = File(default=None)):
     email = activated_email(request)
     if not email:
         return HTMLResponse("<main>Activate your candidate account first.</main>", status_code=403)
     if await resume.read(5) != b"%PDF-":
         return HTMLResponse("<main>Invalid PDF</main>", status_code=422)
+    if cover_letter_required(job_id) and (cover_letter is None or await cover_letter.read(5) != b"%PDF-"):
+        return HTMLResponse("<main>A cover letter PDF is required</main>", status_code=422)
     key = (job_id, email.casefold())
     if key in receipts:
         return HTMLResponse("<main>Application already received</main>", status_code=409)

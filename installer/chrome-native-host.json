@@ -1,0 +1,7 @@
+{
+  "name": "com.nexaplyx.agent",
+  "description": "NEXAPLYX AI local agent",
+  "path": "backend\\nexaplyx-backend.exe",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://fmbbbllhhjkacplackngomebpbgdbphe/"]
+}

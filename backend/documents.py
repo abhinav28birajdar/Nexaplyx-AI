@@ -34,7 +34,6 @@ def extract(name, data):
 
 def resume(job_id, profile, fact_ids):
     path = store.ROOT / "resumes" / "generated" / f"resume-{job_id}.pdf"
-    temporary = path.with_suffix(".tmp")
     styles = getSampleStyleSheet()
     facts = profile["facts"]
     ordered_ids = list(dict.fromkeys([*fact_ids, *range(len(facts))]))
@@ -42,6 +41,34 @@ def resume(job_id, profile, fact_ids):
              Paragraph(escape(profile["email"]), styles["Normal"]), Spacer(1, 14),
              Paragraph("Experience, education and skills", styles["Heading2"])]
     story.extend(Paragraph(escape(facts[i]), styles["BodyText"]) for i in ordered_ids)
-    SimpleDocTemplate(str(temporary), title="Resume", author=profile["name"]).build(story)
+    return write_pdf(path, story, "Resume", profile["name"])
+
+
+def cover_letter(job_id, profile, analysis):
+    path = store.ROOT / "cover-letters" / f"cover-letter-{job_id}.pdf"
+    styles = getSampleStyleSheet()
+    heading = f"{analysis.title[:160]} at {analysis.company[:160]}"
+    story = [
+        Paragraph(escape(profile["name"]), styles["Title"]),
+        Paragraph(escape(profile["email"]), styles["Normal"]),
+        Spacer(1, 14),
+        Paragraph(escape(heading), styles["Heading2"]),
+        Paragraph("Dear Hiring Team,", styles["BodyText"]),
+        Paragraph("I am writing to apply for this position.", styles["BodyText"]),
+    ]
+    if analysis.relevant_fact_ids:
+        story.append(Paragraph("Relevant experience from my application:", styles["BodyText"]))
+        story.extend(Paragraph(escape(profile["facts"][i]), styles["BodyText"])
+                     for i in analysis.relevant_fact_ids[:3])
+    story.extend([
+        Paragraph("Thank you for considering my application.", styles["BodyText"]),
+        Paragraph(f"Sincerely,<br/>{escape(profile['name'])}", styles["BodyText"]),
+    ])
+    return write_pdf(path, story, "Cover Letter", profile["name"])
+
+
+def write_pdf(path, story, title, author):
+    temporary = path.with_suffix(".tmp")
+    SimpleDocTemplate(str(temporary), title=title, author=author).build(story)
     temporary.replace(path)
     return str(path.relative_to(store.ROOT))

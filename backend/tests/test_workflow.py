@@ -7,7 +7,7 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
-from backend import browser, integrations, main, store, workflow
+from backend import browser, integrations, main, matching, store, workflow
 from backend.tests import portal
 
 
@@ -57,7 +57,9 @@ def configure(api, monkeypatch):
         assert "Software Engineer" in posting
         assert facts == candidate["facts"]
         return integrations.Analysis(company="Fixture", title="Software Engineer", location="Remote",
-                                     summary="Python services", required_skills=["Python"], relevant_fact_ids=[1, 0])
+                                     summary="Python services", required_skills=["Python", "Kubernetes"],
+                                     relevant_fact_ids=[1, 0], required_qualifications=["Three years of experience"],
+                                     preferred_qualifications=["Technical documentation experience"])
 
     monkeypatch.setattr(integrations, "analyze", analyze)
     return candidate
@@ -98,6 +100,41 @@ def test_profile_version_and_resume_import(api):
     assert api.get("/api/profile").json()["name"] == "Updated Candidate"
 
 
+def test_profile_compare_and_save(api):
+    data = {"id": None, "name": "Test Candidate", "email": "test@example.test", "facts": ["Wrote tests"]}
+    first = api.put("/api/profile", json=data).json()
+    assert api.put("/api/profile", json=data).status_code == 409
+    updated = api.put("/api/profile", json={**data, "id": first["id"], "name": "Updated Candidate"})
+    assert updated.status_code == 200
+    assert api.put("/api/profile", json={**data, "id": first["id"]}).status_code == 409
+    assert api.get("/api/profile").json() == updated.json()
+
+
+def test_encrypted_profile_transfer_is_authenticated_and_preview_only(api):
+    from base64 import b64decode, b64encode
+
+    fields = {"name": "Transfer Candidate", "email": "transfer@example.test",
+              "facts": ["Built APIs", "Wrote résumé tooling"], "preferences": "Remote"}
+    passphrase = "synthetic export passphrase"
+    params = {"passphrase": passphrase}
+    assert api.post("/api/profile/backup/export", json=params).status_code == 409
+    original = api.put("/api/profile", json={**fields, "verified": True}).raise_for_status().json()
+    assert api.post("/api/profile/backup/export", json=params,
+                    headers={"Authorization": "Bearer wrong"}).status_code == 401
+    backup = api.post("/api/profile/backup/export", json=params).raise_for_status().json()["backup"]
+    raw = b64decode(backup)
+    assert fields["email"].encode() not in raw
+    assert api.post("/api/profile/backup/export", json=params).json()["backup"] != backup
+    changed = bytearray(raw)
+    changed[-1] ^= 1
+    route = "/api/profile/backup/preview"
+    assert api.post(route, json={**params, "backup": b64encode(changed).decode()}).status_code == 422
+    assert api.post(route, json={"passphrase": "incorrect passphrase", "backup": backup}).status_code == 422
+    updated = api.put("/api/profile", json={**original, "name": "New Local Profile"}).raise_for_status().json()
+    assert api.post(route, json={**params, "backup": backup}).raise_for_status().json() == fields
+    assert api.get("/api/profile").json() == updated
+
+
 def test_real_browser_pdf_approval_confirmation_and_duplicates(api, fixture_portal, monkeypatch):
     from pypdf import PdfReader
 
@@ -107,6 +144,14 @@ def test_real_browser_pdf_approval_confirmation_and_duplicates(api, fixture_port
     assert response.status_code == 200
     job_id = response.json()["id"]
     job = wait_for(api, job_id, "review")
+    assert job["analysis"]["skill_coverage"] == {
+        "covered": 1, "total": 2, "percent": 50, "skills": [
+            {"skill": "Python", "evidence": candidate["facts"][1]},
+            {"skill": "Kubernetes", "evidence": None},
+        ],
+    }
+    assert job["analysis"]["required_qualifications"] == ["Three years of experience"]
+    assert job["analysis"]["preferred_qualifications"] == ["Technical documentation experience"]
     assert portal.receipts == {}
     assert job["frame"]["image"]
     file = api.get(f"/api/jobs/{job_id}/file/document").json()["path"]
@@ -132,6 +177,64 @@ def test_real_browser_pdf_approval_confirmation_and_duplicates(api, fixture_port
     assert portal.accounts[candidate["email"]] is account
 
 
+def test_skill_coverage_matches_distinct_terms_and_preserves_evidence():
+    fact = "Built services with JavaScript, C++ and SQL Server."
+    result = matching.skill_coverage(["Java", "C", "C++", "sql   server", " c++ ", ""], [fact])
+    assert result == {
+        "covered": 2, "total": 4, "percent": 50, "skills": [
+            {"skill": "Java", "evidence": None},
+            {"skill": "C", "evidence": None},
+            {"skill": "C++", "evidence": fact},
+            {"skill": "sql server", "evidence": fact},
+        ],
+    }
+    assert matching.skill_coverage([], [fact]) is None
+
+
+def test_required_cover_letter_uses_verified_facts_and_uploads_after_approval(api, fixture_portal, monkeypatch):
+    from pypdf import PdfReader
+
+    candidate = configure(api, monkeypatch)
+    job_id = api.post("/api/jobs", json={"urls": [f"{fixture_portal}/jobs/104"]}).json()["id"]
+    wait_for(api, job_id, "review")
+    assert portal.receipts == {}
+    file = api.get(f"/api/jobs/{job_id}/file/cover_letter").raise_for_status().json()["path"]
+    text = PdfReader(file).pages[0].extract_text()
+    assert "Software Engineer at Fixture" in text
+    assert candidate["name"] in text
+    assert text.index(candidate["facts"][1]) < text.index(candidate["facts"][0])
+    assert candidate["facts"][2] not in text
+    assert api.post(f"/api/jobs/{job_id}/submit").status_code == 200
+    applied = wait_for(api, job_id, "applied")
+    assert applied["confirmation"] == portal.receipts[(104, candidate["email"])]
+
+
+def test_screening_answer_checkpoint_and_reuse(api, fixture_portal, monkeypatch):
+    candidate = configure(api, monkeypatch)
+    urls = [fixture_portal + f"/jobs/{job_id}" for job_id in (101, 102, 103)]
+    first_id = api.post("/api/jobs", json={"urls": [urls[0]]}).json()["id"]
+    first = wait_for(api, first_id, "needs_answer")
+    assert first["screening"] == {"question": portal.SCREENING, "answer": None}
+    assert api.post(f"/api/jobs/{first_id}/submit").status_code == 409
+    assert api.post(f"/api/jobs/{first_id}/answer", json={"answer": " "}).status_code == 422
+    store.initialize()
+    assert wait_for(api, first_id, "needs_answer")["screening"] == first["screening"]
+    answer = {"answer": "Two weeks", "reusable": True}
+    assert api.post(f"/api/jobs/{first_id}/answer", json=answer).json()["state"] == "review"
+    assert portal.receipts == {}
+    assert api.post(f"/api/jobs/{first_id}/submit").status_code == 200
+    assert wait_for(api, first_id, "applied")["confirmation"] == portal.receipts[(101, candidate["email"])]
+
+    second_id = api.post("/api/jobs", json={"urls": [urls[1]]}).json()["id"]
+    assert wait_for(api, second_id, "review")["screening"]["answer"] == answer["answer"]
+    assert api.post(f"/api/jobs/{second_id}/submit").status_code == 200
+    assert wait_for(api, second_id, "applied")["confirmation"] == portal.receipts[(102, candidate["email"])]
+
+    assert api.put("/api/profile", json=candidate).status_code == 200
+    third_id = api.post("/api/jobs", json={"urls": [urls[2]]}).json()["id"]
+    assert wait_for(api, third_id, "needs_answer")["screening"]["answer"] is None
+
+
 def test_lost_submission_never_retries(api, fixture_portal, monkeypatch):
     configure(api, monkeypatch)
     job_id = api.post("/api/jobs", json={"urls": [fixture_portal + "/jobs/8"]}).json()["id"]
@@ -152,11 +255,69 @@ def test_lost_submission_never_retries(api, fixture_portal, monkeypatch):
 
 def test_checkpoint_recovery_and_schema(api):
     with store.connection() as db:
+        db.execute("ALTER TABLE jobs DROP COLUMN cover_letter")
+        db.execute("PRAGMA user_version = 2")
         db.execute("INSERT INTO jobs(url,state) VALUES ('first','running'),('second','submitting')")
     store.initialize()
     assert [item["state"] for item in api.get("/api/jobs").json()] == ["uncertain", "paused"]
     with store.connection() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert db.execute("SELECT cover_letter FROM jobs").fetchone()["cover_letter"] is None
+
+
+def test_analytics_from_receipts_outcomes_and_usage(api):
+    assert api.get("/api/analytics").json()["response_rate"] is None
+    analysis = json.dumps({"company": "Example", "title": "Engineer", "location": "Remote",
+                           "required_skills": ["Python", "python", "SQL"]})
+    with store.connection() as db:
+        db.execute("INSERT INTO jobs(url,state,analysis,document,cover_letter) VALUES ('manual','manual',?,'resume.pdf','letter.pdf')",
+                   (analysis,))
+        db.execute("INSERT INTO jobs(url,state,confirmation,analysis) VALUES ('verified','applied','NX-123',?)", (analysis,))
+        db.execute("INSERT INTO jobs(url,state,error) VALUES ('failure','failed','Quota exceeded')")
+        db.execute("INSERT INTO jobs(url,state) VALUES ('pending','queued')")
+        db.execute("INSERT INTO usage(model,tokens) VALUES ('fixture',100),('fixture',50)")
+    assert api.put("/api/jobs/1/outcome", json={"stage": "interview"}).json()["outcome"] == "interview"
+    assert api.put("/api/jobs/1/outcome", json={"stage": "invented"}).status_code == 422
+    assert api.put("/api/jobs/4/outcome", json={"stage": "offer"}).status_code == 409
+    result = api.get("/api/analytics").raise_for_status().json()
+    assert (result["tracked"], result["verified"], result["recorded"], result["pending"]) == (4, 1, 2, 1)
+    assert (result["response_rate"], result["resumes"], result["cover_letters"]) == (50, 1, 1)
+    assert result["stages"]["interview"] == result["stages"]["submitted"] == 1
+    assert result["groups"]["company"] == [{"label": "Example", "count": 2}]
+    assert result["groups"]["skills"][0] == {"label": "python", "count": 2}
+    assert result["groups"]["errors"] == [{"label": "Quota exceeded", "count": 1}]
+    assert result["usage"] == [{"model": "fixture", "requests": 2, "tokens": 150}]
+    assert api.get("/api/jobs/1").json()["confirmation"] is None
+    assert api.put("/api/jobs/1/outcome", json={"stage": None}).json()["outcome"] is None
+    assert api.get("/api/analytics").json()["response_rate"] == 0
+
+
+def test_interview_preparation_uses_application_profile_snapshot(api, monkeypatch):
+    candidate = configure(api, monkeypatch)
+    snapshot = workflow.profile()
+    analysis = json.dumps({"company": "Example", "title": "Engineer", "summary": "Build reliable Python services.",
+                           "required_skills": ["Python", "Kubernetes"], "relevant_fact_ids": [1, 1, 99],
+                           "required_qualifications": ["Three years of experience"]})
+    with store.connection() as db:
+        db.execute("INSERT INTO jobs(url,state,analysis,profile_id) VALUES ('prepared','manual',?,?)",
+                   (analysis, snapshot["id"]))
+    assert api.get("/api/jobs/1/interview").status_code == 409
+    assert api.put("/api/jobs/1/outcome", json={"stage": "submitted"}).status_code == 200
+    assert api.put("/api/profile", json={**candidate, "facts": ["Used Kubernetes"]}).status_code == 200
+    result = api.get("/api/jobs/1/interview").raise_for_status().json()
+    assert result["company"] == "Example"
+    assert result["posting_summary"] == "Build reliable Python services."
+    assert result["skills_to_review"] == ["Kubernetes"]
+    assert result["qualifications_to_review"] == ["Three years of experience"]
+    sections = {section["title"]: section["prompts"] for section in result["sections"]}
+    assert "Python" in sections["Technical practice"][0]
+    assert len(sections["Experience and projects"]) == 1
+    assert candidate["facts"][1] in sections["Experience and projects"][0]
+    assert api.get("/api/jobs/1").json()["confirmation"] is None
+    with store.connection() as db:
+        db.execute("UPDATE jobs SET state='applied', confirmation='NX-fixture' WHERE id=1")
+    assert api.put("/api/jobs/1/outcome", json={"stage": None}).status_code == 200
+    assert api.get("/api/jobs/1/interview").status_code == 200
 
 
 def test_gemini_structured_response_is_bounded(api, monkeypatch):
@@ -282,3 +443,74 @@ def test_web_pairing_and_shared_profile(api, tmp_path, monkeypatch):
     assert api.put("/api/profile", headers=headers, json=candidate).status_code == 200
     assert api.get("/api/profile").json()["name"] == "Web Candidate"
     assert api.post("/api/web/pair", headers=headers).status_code == 401
+
+
+def test_chrome_native_pairing_shares_job_state_and_has_limited_permissions(api, fixture_portal, tmp_path, monkeypatch):
+    from backend import chrome_bridge, web_companion
+
+    configure(api, monkeypatch)
+    monkeypatch.setattr(chrome_bridge, "pairings", {})
+    monkeypatch.setattr(chrome_bridge, "sessions", {})
+    monkeypatch.setattr(web_companion, "STATIC", tmp_path)
+    monkeypatch.setattr(web_companion, "codes", {})
+    monkeypatch.setattr(web_companion, "sessions", {})
+    (tmp_path / "index.html").write_text("<h1>NEXAPLYX web</h1>", encoding="utf-8")
+    code = api.post("/api/chrome/pair").json()["code"]
+    payload = {"version": 1, "id": "test-1", "action": "pair", "code": code}
+    assert api.post("/api/chrome/message", json=payload).status_code == 403
+
+    def native(details):
+        return api.post("/api/chrome/message", json={**payload, **details}, headers={
+            "X-Nexaplyx-Native": chrome_bridge.host_key, "Authorization": "",
+        })
+
+    session = native({}).json()["session"]
+    assert native({}).status_code == 401
+    state = native({"action": "status", "session": session}).json()
+    assert state["profile_verified"] and state["gemini_configured"]
+    assert api.get("/api/profile", headers={"X-Nexaplyx-Native": chrome_bridge.host_key, "Authorization": ""}).status_code == 401
+    assert native({"session": session, "action": "submit", "job_id": 1}).status_code == 400
+    start = {"id": "start-1", "session": session, "action": "start", "url": fixture_portal + "/jobs/42"}
+    job_id = native(start).raise_for_status().json()["id"]
+    repeat = native({**start, "url": fixture_portal + "/jobs/43"})
+    assert repeat.status_code == 409
+    assert "already received" in repeat.json()["detail"]
+    assert len(api.get("/api/jobs").json()) == 1
+    assert wait_for(api, job_id, "review")["document"]
+    assert native({"session": session, "action": "status"}).json()["jobs"][0]["state"] == "review"
+    dashboard_request = {"id": "dash-1", "session": session, "action": "dashboard"}
+    dashboard = native(dashboard_request).raise_for_status().json()
+    assert native(dashboard_request).status_code == 409
+    assert len(web_companion.codes) == 1
+    assert native({**dashboard_request, "id": "invalid id"}).status_code == 422
+    origin = "http://127.0.0.1:45318"
+    headers = {"Host": "127.0.0.1:45318", "Origin": origin, "Sec-Fetch-Site": "same-origin",
+               "X-Nexaplyx-Web": "1", "Authorization": ""}
+    assert api.post("/web/exchange", headers=headers, json={"code": dashboard["code"]}).status_code == 200
+    # TestClient's default base URL differs from the browser's loopback host.
+    headers["Cookie"] = f"{web_companion.COOKIE}={api.cookies[web_companion.COOKIE]}"
+    assert api.post(f"/api/jobs/{job_id}/submit", headers=headers).status_code == 200
+    applied = wait_for(api, job_id, "applied")
+    assert native({"session": session, "action": "status"}).json()["jobs"][0]["confirmation"] == applied["confirmation"]
+    assert api.post("/api/chrome/revoke").status_code == 200
+    assert native({"session": session, "action": "status"}).status_code == 401
+
+
+def test_chrome_session_command_history_is_bounded_and_scoped(monkeypatch):
+    from backend import chrome_bridge
+
+    monkeypatch.setattr(chrome_bridge, "pairings", {})
+    monkeypatch.setattr(chrome_bridge, "sessions", {})
+    monkeypatch.setattr(chrome_bridge, "MAX_SESSION_COMMANDS", 1)
+    first = chrome_bridge.pair(chrome_bridge.pairing_code())
+    second = chrome_bridge.pair(chrome_bridge.pairing_code())
+    assert chrome_bridge.authorize_command(first, "status", "command") is None
+    assert chrome_bridge.authorize_command(first, "pause", "command") is None
+    assert chrome_bridge.authorize_command(first, "resume", "command") == 409
+    assert chrome_bridge.authorize_command(second, "resume", "command") is None
+    assert chrome_bridge.authorize_command(first, "status", "command") is None
+    assert chrome_bridge.authorize_command(first, "start", "new-command") == 401
+    assert chrome_bridge.authorize_command(first, "status", "new-command") == 401
+    chrome_bridge.sessions[second].expires = 0
+    assert chrome_bridge.authorize_command(second, "status", "command") == 401
+    assert second not in chrome_bridge.sessions

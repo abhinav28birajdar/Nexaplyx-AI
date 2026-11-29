@@ -59,6 +59,28 @@ pwsh -File scripts/test.ps1
 pwsh -File scripts/package.ps1
 ```
 
+### Local workflow checks
+
+Use `/jobs/101` to exercise the required notice-period question. The job pauses in Live Agent until you enter an answer. Select the reuse checkbox and try `/jobs/102` with the same verified profile version to see the saved answer in review. Both jobs require separate submission approval.
+
+Open the generated cover letter from Live Agent after preparation. Fixture job `/jobs/104` requires both PDFs and uploads them after you approve submission. For hosted Greenhouse jobs, open the cover letter in Live Agent and attach it yourself if the employer requests it.
+
+Live Agent shows estimated skill coverage after preparing a job. Each required skill is checked for a whole-term mention in the verified profile version used for that job. Review the quoted context and the separate required and preferred qualifications before applying.
+
+Open **Analytics** to see application counts, recorded responses, employer and role breakdowns, generated documents, and Gemini usage from the local database. Open a prepared or submitted job in **Live Agent** to record a submission, shortlist, interview, offer, or rejection. Recording an outcome keeps the portal receipt and agent workflow state intact.
+
+Open **Interview Prep** after a verified submission or after recording an application outcome. Choose the job to see practice questions, study topics, and a checklist based on the saved analysis and the verified profile version used for that application.
+
+To move a profile between computers, open **Candidate Profile** and choose **Export encrypted profile**. Enter a passphrase of at least 12 characters and save the `.nxprofile` file. On the destination computer, use **Import encrypted profile** with the same passphrase. Review the fields in the editor, verify them, and save. The export includes the saved name, email, profile facts, and preferences.
+
+See [architecture, security and compatibility](docs/architecture.md) for implementation boundaries and verification.
+
+See the [privacy notice](PRIVACY.md) for stored data and external processing and [security policy](SECURITY.md) for reporting a vulnerability.
+
+Opt-in read-only integration checks use `NEXAPLYX_LIVE_GREENHOUSE_URL`, `NEXAPLYX_LIVE_GEMINI=1`, and `NEXAPLYX_LIVE_GMAIL=1`. Gemini and Gmail checks use credentials already configured in the app. The Gemini test makes a real inference request.
+
+Run `python scripts/smoke_web.py` after building the frontend to verify the Chrome companion using synthetic data. This smoke test requires Google Chrome installed locally.
+
 ## ☁️ Web Deployment
 
 Deploy the repository to **Vercel** using `web-app` as the root directory and the **Next.js** framework preset. No environment variables are required for the hosted app.
@@ -70,6 +92,20 @@ npm --prefix web-app run build
 ```
 
 The hosted app uses browser storage; Gemini, Gmail and managed-browser workflows remain in the desktop app. The local paired web companion requires the desktop app to remain running.
+
+## Chrome extension and shared local agent
+
+1. Install the current Windows build and open NEXAPLYX AI. The installer registers the matching Chrome Native Messaging host for the current Windows user.
+2. Extract `release/NexaplyxAI-Chrome.zip`. Open `chrome://extensions`, enable Developer mode, select **Load unpacked**, and choose the folder containing `manifest.json`.
+3. In desktop **Settings → Chrome extension**, select **Copy Chrome pairing code**. Paste the two-minute code into the extension and select **Pair Chrome**.
+4. Open a supported public job in Chrome and click the extension, or paste a job URL in the extension. Select **Apply with NEXAPLYX** to start the same local workflow the desktop uses. Use **Open dashboard** for resume files and decisions, or **Open side panel** to monitor progress.
+5. For live hosted Greenhouse jobs, use the dashboard to open the assisted Edge form, confirm the fields, and review and submit the application yourself. In the separate recruitment fixture, the local web dashboard can approve a synthetic submission and Chrome shows its verified receipt.
+
+Run `pwsh -File scripts/build-extension.ps1` to package the Chrome ZIP. For source-only development, `pwsh -File scripts/register_chrome.ps1` registers the locally built host if there is no conflicting installation. Use **Revoke Chrome sessions** to disconnect all paired Chrome sessions. Pair again after restarting Chrome or the local backend.
+
+The public hosted app supports tracking and importing public posting details. Use **Open dashboard** from the extension or **Open web app** from the desktop for the workspace that shares your local data.
+
+The Chrome extension uses Manifest V3, Chrome Native Messaging, and the local agent. It reads only the current tab URL upon an explicit extension invocation. It never receives the full candidate profile or credentials.
 
 ## 🔒 Privacy & Documentation
 

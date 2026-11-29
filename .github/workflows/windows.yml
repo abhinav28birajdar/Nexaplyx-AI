@@ -19,3 +19,8 @@ jobs:
         with:
           name: NexaplyxAI-Windows
           path: release/NexaplyxAI-Setup.exe
+      - run: ./scripts/build-extension.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NexaplyxAI-Chrome
+          path: release/NexaplyxAI-Chrome.zip

@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS profiles (
 );
 CREATE TABLE IF NOT EXISTS jobs (
  id INTEGER PRIMARY KEY, url TEXT NOT NULL UNIQUE, state TEXT NOT NULL DEFAULT 'queued',
- profile_id INTEGER REFERENCES profiles(id), analysis TEXT, document TEXT, evidence TEXT,
+ profile_id INTEGER REFERENCES profiles(id), analysis TEXT, document TEXT, cover_letter TEXT, evidence TEXT,
  confirmation TEXT, error TEXT, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS events (
@@ -24,7 +24,13 @@ CREATE TABLE IF NOT EXISTS usage (
  id INTEGER PRIMARY KEY, model TEXT NOT NULL, tokens INTEGER NOT NULL,
  created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-PRAGMA user_version = 1;
+CREATE TABLE IF NOT EXISTS screening_answers (
+ job_id INTEGER PRIMARY KEY REFERENCES jobs(id), question TEXT NOT NULL, answer TEXT,
+ reusable INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS application_outcomes (
+ job_id INTEGER PRIMARY KEY REFERENCES jobs(id), stage TEXT NOT NULL
+);
 """
 
 
@@ -48,6 +54,10 @@ def initialize():
         (ROOT / directory).mkdir(parents=True, exist_ok=True)
     with connection() as db:
         db.executescript(SCHEMA)
+        db.execute("BEGIN IMMEDIATE")
+        if not any(column["name"] == "cover_letter" for column in db.execute("PRAGMA table_info(jobs)")):
+            db.execute("ALTER TABLE jobs ADD COLUMN cover_letter TEXT")
+        db.execute("PRAGMA user_version = 4")
         interrupted = db.execute("SELECT id,state FROM jobs WHERE state IN ('running','submitting')").fetchall()
         for job in interrupted:
             state = "uncertain" if job["state"] == "submitting" else "paused"

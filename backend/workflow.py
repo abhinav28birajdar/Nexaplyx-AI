@@ -2,7 +2,7 @@ import asyncio
 import base64
 import json
 
-from backend import browser, documents, greenhouse_assist, integrations, store
+from backend import browser, documents, greenhouse_assist, integrations, matching, store
 
 
 ACTIVE = {"running", "submitting"}
@@ -14,7 +14,10 @@ assists = {}
 
 def job(job_id):
     with store.connection() as db:
-        row = db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        row = db.execute(
+            "SELECT j.*, o.stage AS outcome FROM jobs j LEFT JOIN application_outcomes o ON o.job_id=j.id WHERE j.id=?",
+            (job_id,),
+        ).fetchone()
         if not row:
             raise browser.WorkflowError("Application was not found.")
         result = dict(row)
@@ -23,15 +26,53 @@ def job(job_id):
         result["events"] = [dict(event) for event in db.execute(
             "SELECT message,created FROM events WHERE job_id=? ORDER BY id DESC LIMIT 30", (job_id,))]
         result["test_portal"] = browser.demo(result["url"])
+        screening = db.execute("SELECT question,answer FROM screening_answers WHERE job_id=?", (job_id,)).fetchone()
+        result["screening"] = dict(screening) if screening else None
         return result
 
 
-def update(job_id, state, message, *, error=None, **fields):
+def write_update(db, job_id, state, message, *, error=None, **fields):
+    changes = {"state": state, "error": error, **fields}
+    assignment = ",".join(f"{name}=?" for name in changes)
+    db.execute(f"UPDATE jobs SET {assignment} WHERE id=?", (*changes.values(), job_id))
+    db.execute("INSERT INTO events(job_id,message) VALUES (?,?)", (job_id, message))
+
+
+def update(job_id, state, message, **fields):
     with store.connection() as db:
-        changes = {"state": state, "error": error, **fields}
-        assignment = ",".join(f"{name}=?" for name in changes)
-        db.execute(f"UPDATE jobs SET {assignment} WHERE id=?", (*changes.values(), job_id))
-        db.execute("INSERT INTO events(job_id,message) VALUES (?,?)", (job_id, message))
+        write_update(db, job_id, state, message, **fields)
+
+
+def save_screening_answer(job_id, answer, reusable):
+    current = job(job_id)
+    if not current["test_portal"] or current["state"] != "needs_answer":
+        raise browser.WorkflowError("This application is not waiting for a screening answer.")
+    with store.connection() as db:
+        db.execute("UPDATE screening_answers SET answer=?, reusable=? WHERE job_id=?", (answer, reusable, job_id))
+        write_update(db, job_id, "review", "Screening answer recorded. Review and authorize submission.")
+    return job(job_id)
+
+
+def prepare_fixture_review(job_id, current, question, analysis, document, cover_letter):
+    answer = None
+    with store.connection() as db:
+        if question:
+            previous = db.execute(
+                """SELECT s.answer FROM screening_answers s JOIN jobs j ON j.id=s.job_id
+                   WHERE s.reusable=1 AND s.question=? AND j.profile_id=? AND j.url LIKE ?
+                   ORDER BY s.job_id DESC LIMIT 1""",
+                (question, current["profile_id"], browser.DEMO_URL + "/jobs/%"),
+            ).fetchone()
+            answer = previous["answer"] if previous else None
+            db.execute("INSERT INTO screening_answers(job_id,question,answer) VALUES (?,?,?)",
+                       (job_id, question, answer))
+        if question and answer is None:
+            state, message = "needs_answer", "A required screening question needs your answer."
+        else:
+            state = "review"
+            message = ("Saved screening answer loaded. Review it and authorize submission." if answer else
+                       "Resume ready. Review and authorize submission to the local test portal.")
+        write_update(db, job_id, state, message, analysis=analysis, document=document, cover_letter=cover_letter)
 
 
 def profile(version=None):
@@ -61,14 +102,20 @@ async def run(job_id, candidate, submission):
                    confirmation=reference, evidence=evidence)
             return
         posting = await browser.posting(current["url"], frame)
+        if current["test_portal"]:
+            posting, question = posting
         update(job_id, "running", "Posting loaded. Analyzing job requirements with Gemini.")
         analysis = await integrations.analyze(posting, candidate["facts"])
         document = documents.resume(job_id, candidate, analysis.relevant_fact_ids)
-        message = ("Resume ready. Review and authorize submission to the local test portal."
-                   if current["test_portal"] else
-                   "Resume ready. Open the Greenhouse posting to complete the application manually.")
-        update(job_id, "review" if current["test_portal"] else "manual", message,
-               analysis=analysis.model_dump_json(), document=document)
+        cover_letter = documents.cover_letter(job_id, candidate, analysis)
+        result = analysis.model_dump()
+        result["skill_coverage"] = matching.skill_coverage(analysis.required_skills, candidate["facts"])
+        stored_analysis = json.dumps(result)
+        if current["test_portal"]:
+            prepare_fixture_review(job_id, current, question, stored_analysis, document, cover_letter)
+        else:
+            update(job_id, "manual", "Resume ready. Open the Greenhouse posting to complete the application manually.",
+                   analysis=stored_analysis, document=document, cover_letter=cover_letter)
     except asyncio.CancelledError:
         if submission:
             update(job_id, "uncertain", "Submission was interrupted.", error="Verify the portal before taking further action.")

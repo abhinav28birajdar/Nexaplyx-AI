@@ -53,6 +53,11 @@ def main():
                 page.get_by_text("Verified profile saved.").wait_for(timeout=30000)
                 page.get_by_role("button", name="Dashboard", exact=True).click()
                 page.get_by_text("Verified", exact=True).wait_for(timeout=30000)
+                if "--chrome" in sys.argv[2:]:
+                    page.get_by_role("button", name="Settings", exact=True).click()
+                    page.get_by_role("button", name="Copy Chrome pairing code").wait_for()
+                    page.get_by_role("button", name="Revoke Chrome sessions").wait_for()
+                    print("Packaged desktop exposes Chrome pairing and session revocation.")
                 if "--assist" in sys.argv[2:]:
                     db_path = directory / "NexaplyxAI/database/nexaplyx.sqlite3"
                     url = "https://job-boards.greenhouse.io/example/jobs/42"

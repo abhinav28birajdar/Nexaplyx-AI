@@ -43,3 +43,4 @@ credentials*.json
 .next/
 next-env.d.ts
 .vercel/
+*.tsbuildinfo
