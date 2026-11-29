@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 import httpx
 from playwright.async_api import async_playwright
 
-from backend import integrations, store
+from backend import integrations, posting_apis, public_portal, store
 
 
 class WorkflowError(Exception):
@@ -33,6 +33,13 @@ def normalize(raw):
         return raw
     try:
         url = urlsplit(raw)
+        if url.hostname not in GREENHOUSE:
+            try:
+                public = public_portal.public_url(raw)
+                target = posting_apis.identify(public)
+                return target[3] if target else public
+            except public_portal.PortalError as error:
+                raise WorkflowError(str(error)) from None
         if url.scheme != "https" or url.netloc not in GREENHOUSE:
             raise ValueError()
         board, job_id = re.fullmatch(r"/([a-zA-Z0-9_-]+)/jobs/([0-9]{1,18})/?", url.path).groups()
@@ -103,7 +110,12 @@ async def open_demo(playwright, url):
 
 async def posting(url, frame):
     if not demo(url):
-        return await greenhouse(url)
+        if urlsplit(url).hostname in GREENHOUSE:
+            return await greenhouse(url)
+        target = posting_apis.identify(url)
+        if target:
+            return await posting_apis.posting(url, target)
+        return await public_portal.posting(url)
     async with async_playwright() as playwright:
         browser, page = await open_demo(playwright, url)
         try:

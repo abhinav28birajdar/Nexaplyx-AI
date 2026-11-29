@@ -1,8 +1,9 @@
 import asyncio
 import base64
 import json
+from urllib.parse import urlsplit
 
-from backend import browser, documents, greenhouse_assist, integrations, matching, store
+from backend import browser, documents, greenhouse_assist, integrations, matching, public_portal, standard_form, store
 
 
 ACTIVE = {"running", "submitting"}
@@ -26,6 +27,7 @@ def job(job_id):
         result["events"] = [dict(event) for event in db.execute(
             "SELECT message,created FROM events WHERE job_id=? ORDER BY id DESC LIMIT 30", (job_id,))]
         result["test_portal"] = browser.demo(result["url"])
+        result["greenhouse"] = urlsplit(result["url"]).hostname in browser.GREENHOUSE
         screening = db.execute("SELECT question,answer FROM screening_answers WHERE job_id=?", (job_id,)).fetchone()
         result["screening"] = dict(screening) if screening else None
         return result
@@ -92,11 +94,35 @@ async def capture(job_id, page):
 
 
 async def run(job_id, candidate, submission):
+    sending = False
     try:
         current = job(job_id)
+        generic = not current["test_portal"] and not current["greenhouse"]
         async def frame(page):
             await capture(job_id, page)
+        def before_send():
+            nonlocal sending
+            with store.connection() as db:
+                db.execute("BEGIN IMMEDIATE")
+                previous = db.execute(
+                    """SELECT url FROM jobs WHERE id != ? AND state IN ('submitting','applied','uncertain')
+                       AND json_extract(analysis, '$.posting_fingerprint') = ?""", (job_id, signature))
+                if any(urlsplit(row["url"]).netloc == urlsplit(current["url"]).netloc for row in previous):
+                    raise public_portal.PortalError("A matching posting already has a submission attempt. Check the tracker.")
+                write_update(db, job_id, "submitting", "Sending the authorized application to the employer.")
+            sending = True
+
+        signature = (current["analysis"] or {}).get("posting_fingerprint")
+        async def send_standard(resume, letter):
+            reference = await standard_form.submit(
+                current["url"], candidate, browser.attachment(resume), browser.attachment(letter), signature, before_send)
+            update(job_id, "applied", f"Employer confirmed application reference {reference}.", confirmation=reference)
+
+        if submission and generic:
+            await send_standard(current["document"], current["cover_letter"])
+            return
         if submission:
+            sending = True
             reference, evidence = await browser.submit_demo(current, candidate, frame)
             update(job_id, "applied", f"Portal confirmed receipt ({reference}).",
                    confirmation=reference, evidence=evidence)
@@ -109,27 +135,39 @@ async def run(job_id, candidate, submission):
         document = documents.resume(job_id, candidate, analysis.relevant_fact_ids)
         cover_letter = documents.cover_letter(job_id, candidate, analysis)
         result = analysis.model_dump()
+        if generic:
+            signature = result["posting_fingerprint"] = public_portal.fingerprint(posting)
         result["skill_coverage"] = matching.skill_coverage(analysis.required_skills, candidate["facts"])
         stored_analysis = json.dumps(result)
         if current["test_portal"]:
             prepare_fixture_review(job_id, current, question, stored_analysis, document, cover_letter)
+        elif generic:
+            update(job_id, "running", "Documents ready. Checking the employer's application form.",
+                   analysis=stored_analysis, document=document, cover_letter=cover_letter)
+            if current["auto_submit"]:
+                await send_standard(document, cover_letter)
+            else:
+                await asyncio.to_thread(standard_form.application_page, current["url"], result["posting_fingerprint"])
+                update(job_id, "review", "Review your documents and authorize the agent to validate and submit this form.")
         else:
             update(job_id, "manual", "Resume ready. Open the Greenhouse posting to complete the application manually.",
                    analysis=stored_analysis, document=document, cover_letter=cover_letter)
     except asyncio.CancelledError:
-        if submission:
+        if sending:
             update(job_id, "uncertain", "Submission was interrupted.", error="Verify the portal before taking further action.")
         else:
             update(job_id, "paused", "Preparation paused. Resume to restart it.")
         raise
+    except public_portal.PortalError as error:
+        update(job_id, "uncertain" if sending else "manual", str(error), error=str(error))
     except Exception as error:
         message = str(error) if isinstance(error, (browser.WorkflowError, integrations.IntegrationError)) else (
             "The browser or document operation failed. Check the browser runtime and try again.")
-        update(job_id, "uncertain" if submission else "failed", message, error=message)
+        update(job_id, "uncertain" if sending else "failed", message, error=message)
     finally:
         workers.pop(job_id, None)
-        # A Greenhouse handoff frees the worker to prepare the next posting.
-        if job(job_id)["state"] in {"applied", "manual"}:
+        state = job(job_id)["state"]
+        if state in {"applied", "manual"} or (state == "review" and not current["test_portal"]):
             launch_next()
 
 
@@ -138,16 +176,16 @@ def launch(job_id, submission=False):
         raise browser.WorkflowError("An agent run is already active.")
     current = job(job_id)
     if submission:
-        if current["state"] != "review" or not current["test_portal"]:
+        if current["state"] != "review" or current["greenhouse"]:
             raise browser.WorkflowError("This application cannot be submitted by the agent.")
         candidate = profile(current["profile_id"])
         if not candidate or not candidate["verified"]:
             raise browser.WorkflowError("The original verified profile is unavailable.")
-        update(job_id, "submitting", "Approval recorded before submission.")
+        update(job_id, "submitting" if current["test_portal"] else "running", "Approval recorded before submission.")
     else:
         if current["state"] not in RECOVERABLE:
             raise browser.WorkflowError("This application cannot be restarted.")
-        candidate = profile()
+        candidate = profile(current["profile_id"])
         if not candidate or not candidate["verified"]:
             raise browser.WorkflowError("Save and verify a candidate profile before starting.")
         if not store.setting("gemini_model"):
@@ -169,7 +207,7 @@ def launch_next():
 
 def launch_assist(job_id, first_name, last_name, attach_resume=False):
     current = job(job_id)
-    if current["state"] != "manual" or current["test_portal"]:
+    if current["state"] != "manual" or urlsplit(current["url"]).hostname not in browser.GREENHOUSE:
         raise browser.WorkflowError("Assisted filling requires a prepared hosted Greenhouse posting.")
     if assists:
         raise browser.WorkflowError("Close the existing managed Edge window before opening another.")

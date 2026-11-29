@@ -166,7 +166,8 @@ ipcMain.handle('nexaplyx:request', async (event, action, payload) => {
     }
     if (action === 'openPosting') {
       const job = await request('GET', route)
-      if (!/^https:\/\/job-boards\.greenhouse\.io\/[a-zA-Z0-9_-]+\/jobs\/\d+$/.test(job.url)) {
+      const destination = new URL(job.url)
+      if (destination.protocol !== 'https:' || destination.username || destination.password || destination.port) {
         throw new Error('External navigation is unavailable for this posting.')
       }
       await shell.openExternal(job.url)

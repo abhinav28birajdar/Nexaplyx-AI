@@ -95,8 +95,8 @@ export function Introduction() {
     <section className="intro" ref={hero} aria-labelledby="intro-title">
       <div className="intro-copy">
         <p className="eyebrow" data-reveal>Career workspace</p>
-        <h1 id="intro-title"><span data-reveal>One link.</span><span data-reveal>Your next move.</span></h1>
-        <p data-reveal>Bring job postings, your candidate profile, and application progress together in one workspace.</p>
+        <h1 id="intro-title"><span data-reveal>You Paste.</span><span data-reveal>AI Applies.</span></h1>
+        <p data-reveal>Paste a job link to track the role. Connect the Windows agent to prepare documents, fill contact fields, and submit supported applications with your permission.</p>
         <div className="intro-actions" data-reveal>
           <a className="button" href="#workspace">Add a job posting</a>
           <a className="inline-link" href="#workflow">See how it works</a>
@@ -127,8 +127,8 @@ export function Introduction() {
 
 const platforms = [
   { title: 'Web workspace', description: 'Import public postings, track application statuses, and print a resume. Your profile and tracker are saved in this browser.', href: '#workspace', action: 'Open workspace' },
-  { title: 'Windows desktop', description: 'Analyze jobs with Gemini and generate PDFs from verified profile facts. Review assisted form filling before submitting.', setup: 'Run the Windows installer from an available build, then open Settings to connect Gemini.' },
-  { title: 'Chrome extension', description: 'Send a posting to the local Windows agent and follow its progress from Chrome after pairing.', setup: 'Load the unpacked extension in Chrome, then pair it with a code from desktop Settings.' },
+  { title: 'Windows desktop', description: 'Prepare a resume and cover letter from verified facts. Authorize the agent to submit supported single-page forms, or finish an interactive application in your browser.', setup: 'Run the Windows installer, then verify your profile and connect Gemini in Settings.' },
+  { title: 'Chrome extension', description: 'Open a tracked job in the Windows agent, fill verified contact fields on matching application forms, and follow the result.', setup: 'Load the unpacked extension in Chrome, then pair it with a code from desktop Settings.' },
 ]
 
 export function Platforms() {
@@ -158,7 +158,8 @@ export function Platforms() {
         <h3>{platform.title}</h3>
         <p>{platform.description}</p>
         {platform.href ? <a className="inline-link" href={platform.href}>{platform.action}</a> :
-          <details className="platform-setup"><summary>Setup</summary><p>{platform.setup}</p></details>}
+          <details className="platform-setup"><summary>Setup</summary><p>{platform.setup}</p>
+            <a className="inline-link" href={repository + '/actions/workflows/windows.yml'}>Find Windows and Chrome builds</a></details>}
       </article>)}
     </div>
   </section>

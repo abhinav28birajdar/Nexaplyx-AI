@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import hmac
 import json
 import logging
@@ -14,7 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 
-from backend import analytics, browser, chrome_bridge, documents, integrations, interview, profile_backup, store, web_companion, workflow
+from backend import analytics, browser, chrome_bridge, documents, integrations, interview, profile_backup, public_portal, store, web_companion, workflow
 
 TOKEN = os.environ.get("NEXAPLYX_API_TOKEN", "")
 configuration_lock = asyncio.Lock()
@@ -90,6 +91,9 @@ async def web_exchange(request: Request, pairing: PairingCode):
 class Candidate(BaseModel):
     id: int | None = Field(default=None, ge=1)
     name: str = Field(min_length=1, max_length=160)
+    first_name: str | None = Field(default=None, max_length=160)
+    last_name: str | None = Field(default=None, max_length=160)
+    phone: str | None = Field(default=None, max_length=48)
     email: str = Field(min_length=5, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     facts: list[str] = Field(min_length=1, max_length=150)
     preferences: str = Field(default="", max_length=4000)
@@ -98,6 +102,7 @@ class Candidate(BaseModel):
 
 class URLs(BaseModel):
     urls: list[str] = Field(min_length=1, max_length=20)
+    auto_submit: bool = False
 
 
 class ModelChoice(BaseModel):
@@ -197,7 +202,7 @@ def get_profile():
 
 
 def candidate_fields(candidate):
-    data = candidate.model_dump(exclude={"id", "verified"})
+    data = candidate.model_dump(exclude={"id", "verified"}, exclude_none=True)
     data["name"] = data["name"].strip()
     data["facts"] = [fact.strip() for fact in data["facts"] if fact.strip()]
     if not data["name"] or not data["facts"] or any(len(fact) > 1000 for fact in data["facts"]):
@@ -298,7 +303,8 @@ async def add_jobs(batch: URLs):
     urls = list(dict.fromkeys(browser.normalize(url.strip()) for url in batch.urls))
     with store.connection() as db:
         try:
-            ids = [db.execute("INSERT INTO jobs(url) VALUES (?) RETURNING id", (url,)).fetchone()[0]
+            ids = [db.execute("INSERT INTO jobs(url,profile_id,auto_submit) VALUES (?,?,?) RETURNING id",
+                              (url, candidate["id"], int(batch.auto_submit))).fetchone()[0]
                    for url in urls]
         except store.sqlite3.IntegrityError:
             raise HTTPException(409, "A selected URL already exists in the application tracker.") from None
@@ -376,6 +382,31 @@ async def chrome_message(request: Request, message: ChromeMessage):
                 "fixture": service["test_portal"], "jobs": jobs}
     if message.action == "start":
         return await add_jobs(URLs(urls=[message.url]))
+    if message.action in {"form-contact", "form-resume"}:
+        selected = workflow.job(message.job_id)
+        if selected["state"] not in {"manual", "review"} or not selected["profile_id"]:
+            raise HTTPException(409, "Prepare the application before filling contact details.")
+        try:
+            allowed = public_portal.matches_application(selected["url"], message.url)
+        except public_portal.PortalError:
+            allowed = False
+        if not allowed:
+            raise HTTPException(409, "Open the tracked job or its application page in the active tab.")
+        candidate = workflow.profile(selected["profile_id"])
+        if not candidate or not candidate["verified"]:
+            raise HTTPException(409, "The verified profile for this application is unavailable.")
+        if message.action == "form-resume":
+            if not selected["document"]:
+                raise HTTPException(409, "Generate a resume for this posting first.")
+            path = browser.attachment(selected["document"])
+            if path != (store.ROOT / "resumes" / "generated" / f"resume-{message.job_id}.pdf").resolve():
+                raise HTTPException(409, "The generated application resume is unavailable.")
+            with path.open("rb") as file:
+                data = file.read(10001)
+            if len(data) > 10000 or not data.startswith(b"%PDF-"):
+                raise HTTPException(409, "Open this resume in the dashboard and attach it directly.")
+            return {"name": path.name, "pdf": base64.b64encode(data).decode("ascii")}
+        return {key: candidate[key] for key in ("name", "email", "first_name", "last_name", "phone") if candidate.get(key)}
     if message.action in ("pause", "resume") and message.job_id:
         action = "start" if message.action == "resume" else "pause"
         changed = await control(message.job_id, action)

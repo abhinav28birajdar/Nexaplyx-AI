@@ -62,10 +62,11 @@ async function readOnce(url: URL, signal: AbortSignal) {
         return
       }
       const chunks: Buffer[] = []
+      const limit = url.origin === 'https://api.ashbyhq.com' && url.pathname.startsWith('/posting-api/job-board/') ? 12_000_000 : 1_500_000
       let size = 0
       response.on('data', (chunk: Buffer) => {
         size += chunk.length
-        if (size > 1_500_000) {
+        if (size > limit) {
           reject(new Error('Posting exceeds size limit'))
           response.destroy()
           return

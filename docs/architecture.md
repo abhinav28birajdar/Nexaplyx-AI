@@ -6,7 +6,7 @@ Electron serves the React interface from local files in packaged builds. The san
 
 SQLite records profiles as timestamped versions and associates each job with the version used for preparation. It also records job state, events, Gemini token totals, and confirmation references. PDF documents and receipt screenshots are stored under the app data directory. The desktop polls activity and the latest permitted browser screenshot.
 
-The backend reads Greenhouse job data through the public Job Board API with redirects disabled. Gemini returns analysis through a declared function. The backend validates that response and bounds fact indexes. Resume generation ranks existing candidate facts and writes those facts verbatim. The cover letter combines the extracted job title and company with up to three selected facts from the same verified profile version. Both documents can be opened from the shared Live Agent workspace. Web content and model outputs have no shell, account, credential, upload, or general browser authority.
+Public posting readers cover Greenhouse, Lever, Ashby and SmartRecruiters. Other HTTPS URLs use the employer's structured data or readable job description. Gemini receives the job text and returns job requirements through a declared function. The desktop selects facts locally and uses them for the resume and cover letter. Both documents can be opened from the shared Live Agent workspace.
 
 The hosted Greenhouse assistant opens Microsoft Edge with an isolated context. It validates the selected posting and confirms the three specific contact fields before filling the two user-confirmed names and the email from the associated profile version. During preparation, it blocks non-GET/HEAD requests, WebSockets, and navigation to other postings. It releases the page to the user after preparation, so the user can upload the generated PDF, answer screening questions, and submit.
 
@@ -14,7 +14,7 @@ The local recruitment fixture has a dedicated Playwright adapter. It scopes requ
 
 ## Local data and credentials
 
-Windows Credential Manager stores the Gemini key and Gmail credential. The profile, generated files, and database are ordinary files protected by the Windows user account's filesystem permissions. They are not encrypted by NEXAPLYX AI. Gemini receives the job text and profile facts selected for processing. Gmail OAuth uses read-only scope with Google endpoints and PKCE. Gmail message headers are shown on demand and do not change job status.
+Windows Credential Manager stores the Gemini key and Gmail credential. Windows user-account filesystem permissions protect the profile, generated files and database. Gemini receives extracted posting text. Gmail OAuth uses read-only scope with Google endpoints and PKCE. Gmail message headers appear on demand.
 
 ## Compatibility
 
@@ -22,7 +22,7 @@ Windows Credential Manager stores the Gemini key and Gmail credential. The profi
 | --- | --- | --- |
 | Local recruitment fixture | Analyze, generate PDF, register and activate an account, reuse it on a second job, fill two-step form, upload, submit after approval, capture receipt and screenshot | Real Chromium and synthetic candidates in automated tests. Gemini is substituted in those tests. |
 | Hosted Greenhouse job boards | Read the posting, analyze, generate PDF, and assist with first name, last name, and email in Edge | Synthetic browser tests verified filling and posting scope. A read-only public posting check verified that all three labels were present. |
-| Workday, Lever, SmartRecruiters, and custom portals | No adapter in this build | Unverified. |
+| Other public postings and application forms | Public provider APIs, structured job data, native HTML submission and assisted Chrome fields | See the [current compatibility matrix and audit](portal-compatibility.md). |
 
 The full production brief remains open. Work includes live portal automation, career accounts and session reuse, email activation, challenge takeover, live screening answers, eligibility and matching, comprehensive onboarding and candidate schemas, WebSocket streaming, reconciliation, backup and restore, and Windows clean-machine validation.
 
@@ -38,7 +38,7 @@ The full production brief remains open. Work includes live portal automation, ca
 - [x] Reject replayed job commands and dashboard pairing requests within each Chrome session.
 - [x] Transfer the saved candidate profile in a passphrase-encrypted file and preview imports before saving.
 - [ ] Expand supported live portal operations and verify account activation with authorized Gmail access.
-- [ ] Add the hosted web-to-extension bridge and offline PWA.
+- [x] Open a hosted job draft in the Chrome extension and serve a reconnect screen when the PWA is offline.
 - [ ] Complete the remaining acceptance scenarios and validate the installer on a clean Windows machine.
 
 ## Integration references

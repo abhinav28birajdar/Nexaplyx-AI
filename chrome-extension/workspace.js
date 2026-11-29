@@ -20,6 +20,7 @@ const states = {
 }
 
 let activeWindow
+let activeUrl
 let refreshing = false
 
 async function request(action, fields = {}) {
@@ -47,6 +48,34 @@ function jobs(items) {
     try { site = new URL(item.url).hostname } catch { /* fallback to the stored label */ }
     row.textContent = '#' + item.id + ' · ' + site + ' · ' + (states[item.state] ?? item.state)
     if (item.confirmation) row.append(' · ' + item.confirmation)
+    if (activeUrl && ['review', 'manual'].includes(item.state)) {
+      const target = new URL(item.url)
+      const active = new URL(activeUrl)
+      const formPaths = ['/apply', '/application'].map(suffix => target.pathname.replace(/\/$/, '') + suffix)
+      if (target.origin === active.origin && target.search === active.search && target.hash === active.hash &&
+          (target.pathname === active.pathname || formPaths.includes(active.pathname.replace(/\/$/, '')))) {
+        const fill = document.createElement('button')
+        fill.type = 'button'
+        fill.textContent = 'Fill verified contact fields on ' + active.hostname
+        fill.addEventListener('click', async () => {
+          try {
+            const { count } = await request('form-contact', { job_id: item.id, url: activeUrl })
+            get('message').textContent = count ? 'Filled ' + count + ' contact fields. Review the form.' : 'No empty, uniquely labeled contact fields found on an identifiable application form.'
+          } catch (error) { get('message').textContent = error.message }
+        })
+        row.append(document.createElement('br'), fill)
+        const resume = document.createElement('button')
+        resume.type = 'button'
+        resume.textContent = 'Share generated resume with ' + active.hostname
+        resume.addEventListener('click', async () => {
+          try {
+            const { count } = await request('form-resume', { job_id: item.id, url: activeUrl })
+            get('message').textContent = count ? 'Resume selected. Review the attachment on the employer form.' : 'A unique empty resume upload was unavailable. Attach the PDF from the dashboard.'
+          } catch (error) { get('message').textContent = error.message }
+        })
+        row.append(document.createElement('br'), resume)
+      }
+    }
     const label = controls[item.state]
     if (label) {
       const button = document.createElement('button')
@@ -67,7 +96,7 @@ async function refresh() {
     get('profile').textContent = (state.profile_verified ? 'Profile verified' : 'Verify your profile in Settings') +
       ' · ' + (state.gemini_configured ? 'Gemini configured' : 'Configure Gemini in Settings')
     get('coverage').textContent = state.fixture ? 'Local recruitment fixture enabled for synthetic testing.' :
-      'Hosted Greenhouse jobs use the local assistant. Review and submit in the browser.'
+      'Start with a public HTTPS job posting. Open the dashboard for document review, submission or employer handoff.'
     get('pair').hidden = true
     get('connected').hidden = false
     get('start-button').disabled = !state.profile_verified || !state.gemini_configured
@@ -102,7 +131,13 @@ get('panel').addEventListener('click', () => {
 const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
 if (tab) {
   activeWindow = tab.windowId
+  if (tab.url?.startsWith('https://')) activeUrl = tab.url
   if (/^https?:\/\//.test(tab.url ?? '')) get('url').value = tab.url
+}
+const draft = new URLSearchParams(location.hash.slice(1)).get('job')
+if (draft?.startsWith('https://') && draft.length <= 3000) {
+  get('url').value = draft
+  history.replaceState(null, '', location.pathname)
 }
 await refresh()
 setInterval(() => { if (!document.hidden) void refresh() }, 4500)

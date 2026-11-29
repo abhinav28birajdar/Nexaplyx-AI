@@ -38,6 +38,23 @@ export default function Workspace() {
 
   const current = jobs.find(job => job.url === selected)
 
+  async function openAgent(jobUrl: string) {
+    const runtime = (window as Window & { chrome?: { runtime?: {
+      sendMessage: (id: string, message: { action: string; url: string }) => Promise<{ opened?: boolean }>
+    } } }).chrome?.runtime
+    try {
+      const response = await runtime?.sendMessage('fmbbbllhhjkacplackngomebpbgdbphe', {
+        action: 'open-job-draft', url: jobUrl,
+      })
+      if (!response?.opened) throw new Error()
+      setError('')
+      setMessage('Posting opened in Chrome. Select Apply with NEXAPLYX there to start the Windows agent.')
+    } catch {
+      setMessage('')
+      setError('To start the agent, open this site in Chrome with the NEXAPLYX extension installed, or paste the job URL into the Windows app.')
+    }
+  }
+
   function saveJobs(next: TrackedJob[]) {
     try {
       localStorage.setItem('nexaplyx-jobs-v1', JSON.stringify(next))
@@ -119,7 +136,8 @@ export default function Workspace() {
             <select value={current.status} onChange={event => saveJobs(jobs.map(job => job.url === current.url ? { ...job, status: event.target.value as TrackedJob['status'] } : job))}>
               {statuses.map(status => <option key={status}>{status}</option>)}
             </select>
-          </label><a className="button" href={current.url} target="_blank" rel="noopener noreferrer">Open application</a></div>
+          </label><a className="button" href={current.url} target="_blank" rel="noopener noreferrer">Open application</a>
+          {current.url.startsWith('https://') && <button type="button" onClick={() => void openAgent(current.url)}>Open in local agent</button>}</div>
           <div className="description">{current.importNotice && <p className="muted">{current.importNotice}</p>}{current.sections.map((paragraph, index) => <p key={index}>{paragraph}</p>)}</div>
         </> : <p className="muted">Select a tracked job to view the employer’s posting.</p>}
       </section>

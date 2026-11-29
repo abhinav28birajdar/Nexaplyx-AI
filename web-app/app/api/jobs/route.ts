@@ -1,6 +1,7 @@
 import { canonicalPosting } from '../../../posting'
 import { descriptionSections, extractPosting } from '../../../extract-posting'
 import { publicUrl, readPublicPosting, UnsafePostingUrl } from '../../../public-posting'
+import { providerPosting } from '../../../provider-posting'
 
 export const runtime = 'nodejs'
 
@@ -28,6 +29,12 @@ export async function GET(request: Request) {
         if (error instanceof UnsafePostingUrl) throw error
         // A board API may be unavailable even when its public posting is readable.
       }
+    }
+    try {
+      const posting = await providerPosting(url)
+      if (posting) return Response.json(posting)
+    } catch (error) {
+      if (error instanceof UnsafePostingUrl) throw error
     }
     try {
       const imported = extractPosting(await readPublicPosting(url), url)

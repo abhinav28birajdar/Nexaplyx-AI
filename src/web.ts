@@ -71,7 +71,8 @@ export async function localWebAction(action: string, payload?: unknown): Promise
     win.opener = null
     try {
       const detail = await (await webRequest('/api/jobs/' + id)).json()
-      if (!/^https:\/\/job-boards\.greenhouse\.io\/[a-zA-Z0-9_-]+\/jobs\/\d+$/.test(detail.url)) {
+      const destination = new URL(detail.url)
+      if (destination.protocol !== 'https:' || destination.username || destination.password || destination.port) {
         throw new Error('External navigation is unavailable for this posting.')
       }
       win.location.replace(detail.url)

@@ -7,9 +7,10 @@ import { InterviewPrep, type InterviewPlan } from './InterviewPrep'
 import { localWebAction } from './web'
 
 type Health = { model: string | null; gmail: boolean; profile_verified: boolean; tokens: number; test_portal: boolean }
-type Candidate = { id: number | null; name: string; email: string; facts: string[]; preferences: string; verified: boolean }
+type Candidate = { id: number | null; name: string; first_name?: string; last_name?: string; phone?: string; email: string; facts: string[]; preferences: string; verified: boolean }
 type Job = { id: number; url: string; state: string; created: string; confirmation: string | null; document: string | null; error: string | null; outcome: ApplicationOutcome | null }
 type Detail = Job & {
+  greenhouse: boolean
   analysis: {
     company: string; title: string; location: string; summary: string; required_skills: string[]
     required_qualifications?: string[]
@@ -69,6 +70,7 @@ function App() {
   const [selected, setSelected] = useState<number | null>(null)
   const [detail, setDetail] = useState<Detail | null>(null)
   const [urls, setUrls] = useState('')
+  const [autoSubmit, setAutoSubmit] = useState(false)
   const [profile, setProfile] = useState<Candidate>(blank)
   const [facts, setFacts] = useState('')
   const [models, setModels] = useState<string[]>([])
@@ -189,8 +191,9 @@ function App() {
   const start = (event: FormEvent) => {
     event.preventDefault()
     void run(async () => {
-      const started = await api<{ id: number }>('enqueue', { urls: urls.split('\n').filter(line => line.trim()) })
+      const started = await api<{ id: number }>('enqueue', { urls: urls.split('\n').filter(line => line.trim()), auto_submit: autoSubmit })
       setUrls('')
+      setAutoSubmit(false)
       inspect(started.id)
     })
   }
@@ -245,7 +248,7 @@ function App() {
       } else {
         const result = await api<Omit<Candidate, 'id' | 'verified'> & { cancelled?: boolean }>('importProfile', { passphrase })
         if (result.cancelled) return
-        setProfile({ name: result.name, email: result.email, facts: result.facts, preferences: result.preferences,
+        setProfile({ ...result,
           id: profile.id, verified: false })
         setFacts(result.facts.join('\n'))
         setNotice('Profile loaded into the editor. Review and verify it before saving.')
@@ -296,11 +299,12 @@ function App() {
         {notice && <p className="notice" role="status">{notice}</p>}
         {page === 'Dashboard' && <>
           <form className="start-card" onSubmit={start}>
-            <div className="section-heading"><div><span className="kicker">Application preparation</span><h2>One Link. Total Automation.</h2></div><Globe2 size={29} /></div>
+            <div className="section-heading"><div><span className="kicker">Application preparation</span><h2>You Paste. AI Applies.</h2></div><Globe2 size={29} /></div>
             <label htmlFor="urls">Job URLs</label>
-            <div className="start-row"><textarea id="urls" rows={2} required value={urls} onChange={event => setUrls(event.target.value)} placeholder="https://job-boards.greenhouse.io/company/jobs/123" />
+            <div className="start-row"><textarea id="urls" rows={2} required value={urls} onChange={event => { setUrls(event.target.value); setAutoSubmit(false) }} placeholder="https://careers.example.com/jobs/123" />
               <button className="primary" disabled={busy || !health}>Start Agent</button></div>
-            <p className="muted">{health?.test_portal ? 'Local recruitment test mode is enabled.' : 'Paste one hosted Greenhouse job link per line.'}</p>
+            <p className="muted">{health?.test_portal ? 'Local recruitment test mode is enabled.' : 'Paste one public HTTPS job link per line.'}</p>
+            <label className="check"><input type="checkbox" checked={autoSubmit} onChange={event => setAutoSubmit(event.target.checked)} /> Submit supported forms for these links using my verified name, email, phone if requested, and requested application PDFs.</label>
           </form>
           <section className="metrics" aria-label="Application totals">
             {[[jobs.length, 'Tracked applications'], [complete, 'Verified submissions'], [attention, 'Need attention'], [health?.tokens ?? 0, 'Gemini tokens']].map(([value, label]) =>
@@ -323,7 +327,10 @@ function App() {
         {page === 'Candidate Profile' && <form className="panel form" onSubmit={save}>
           <div className="section-heading"><h2>Verified candidate information</h2><button type="button" onClick={importResume} disabled={busy}>Import resume</button></div>
           <div className="fields"><label>Full name<input required maxLength={160} value={profile.name} onChange={e => edit({ name: e.target.value })} /></label>
-            <label>Email address<input required type="email" value={profile.email} onChange={e => edit({ email: e.target.value })} /></label></div>
+            <label>Email address<input required type="email" value={profile.email} onChange={e => edit({ email: e.target.value })} /></label>
+            <label>Given name<input maxLength={160} value={profile.first_name ?? ''} onChange={e => edit({ first_name: e.target.value })} /></label>
+            <label>Family name<input maxLength={160} value={profile.last_name ?? ''} onChange={e => edit({ last_name: e.target.value })} /></label>
+            <label>Phone number<input type="tel" maxLength={48} value={profile.phone ?? ''} onChange={e => edit({ phone: e.target.value })} /></label></div>
           <label>Experience, education, skills and projects <small>One verified fact per line</small>
             <textarea required rows={10} value={facts} onChange={e => { setFacts(e.target.value); edit({}) }} /></label>
           <label>Job preferences<textarea rows={3} value={profile.preferences} onChange={e => edit({ preferences: e.target.value })} /></label>
@@ -370,10 +377,8 @@ function App() {
               {detail.document && <button onClick={() => act('openDocument', detail.id)}>Open resume PDF</button>}
               {detail.cover_letter && <button onClick={() => act('openCoverLetter', detail.id)}>Open cover letter PDF</button>}
               {detail.evidence && <button onClick={() => act('openEvidence', detail.id)}>Open evidence</button>}
-              {detail.state === 'manual' && <>
-                <button className="primary" disabled={busy} onClick={() => { setAttachResume(false); setAssist(true) }}>Fill contact details in Edge</button>
-                <button onClick={() => act('openPosting', detail.id)}>Open Greenhouse posting</button>
-              </>}
+              {detail.state === 'manual' && detail.greenhouse && <button className="primary" disabled={busy} onClick={() => { setAttachResume(false); setAssist(true) }}>Fill contact details in Edge</button>}
+              {detail.url.startsWith('https://') && <button onClick={() => act('openPosting', detail.id)}>Open employer posting</button>}
               {detail.state === 'review' && <button className="primary" onClick={() => setApproval(true)}>Review approval</button>}
               {['running', 'submitting'].includes(detail.state) && <button disabled={busy} onClick={() => act('pause', detail.id)}>Stop run</button>}
               {['queued', 'paused', 'failed'].includes(detail.state) && <button disabled={busy} onClick={() => act('start', detail.id)}>{detail.state === 'queued' ? 'Start' : 'Resume preparation'}</button>}
@@ -434,7 +439,7 @@ function App() {
     </main>
     <dialog ref={dialogRef} onCancel={closeDialog} aria-labelledby="dialog-title">
       <h2 id="dialog-title">{error ? 'Action needs attention' : profileTransfer === 'export' ? 'Export encrypted profile' :
-        profileTransfer === 'import' ? 'Import encrypted profile' : assist ? 'Confirm contact details' : 'Approve test submission'}</h2>
+        profileTransfer === 'import' ? 'Import encrypted profile' : assist ? 'Confirm contact details' : 'Approve application submission'}</h2>
       {!error && profileTransfer ? <form key={profileTransfer} onSubmit={transferProfile}>
         <p>{profileTransfer === 'export' ? 'Export the saved profile. Keep the passphrase to open the file on another computer.' :
           'Open an encrypted profile in the editor. Review the fields and save to apply it.'}</p>
@@ -452,7 +457,7 @@ function App() {
         <label className="check"><input type="checkbox" checked={attachResume} onChange={event => setAttachResume(event.target.checked)} /> Attach the generated resume PDF to this application</label>
         <div className="actions"><button type="button" onClick={closeDialog}>Cancel</button><button className="primary" disabled={!firstName.trim() || !lastName.trim()}>Open and fill</button></div>
       </form> : <>
-        <p>{error || 'Submit the verified profile and generated resume, along with the generated cover letter if the local recruitment test portal requires it?'}</p>
+        <p>{error || `Authorize submission to ${detail?.url} using the verified contact information and requested generated documents for this application?`}</p>
         <div className="actions"><button autoFocus onClick={closeDialog}>{error ? 'Dismiss' : 'Cancel'}</button>
           {!error && approval && detail && <button className="primary" onClick={() => { setApproval(false); act('submit', detail.id) }}>Approve and submit</button>}</div>
       </>}

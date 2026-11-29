@@ -16,15 +16,15 @@ AI-powered job application preparation, resume generation and tracking for Windo
 
 ## 🚀 Features
 
-- **AI Job Analysis** — Analyze hosted Greenhouse job postings using Gemini.
+- **Job analysis** — Read advertised jobs through Greenhouse, Lever, Ashby and SmartRecruiters, or extract a single posting from a public employer page. Gemini analyzes the posting. The desktop matches verified profile facts locally.
 - **Resume Generator** — Create single-column PDFs from verified candidate facts.
-- **Smart Form Filling** — Fill supported contact fields and attach resumes in Microsoft Edge.
+- **Form filling** — Authorize the desktop to send supported native forms. On interactive sites, use the paired Chrome extension to fill labeled contact fields or share the generated resume.
 - **Candidate Workspace** — Import resumes, manage profiles and track applications.
 - **Gmail Integration** — View recent matching email headers through optional, read-only OAuth access.
 - **Web Companion** — Access the local workspace in Chrome, with a separate standalone web app for browser-based tracking.
 - **Local-First Storage** — Store desktop profiles, resumes and application data locally.
 
-> Live applications require user review and submission. Automated account registration and submission are tested in a development-only recruitment portal.
+Automatic submission supports single-page, same-origin HTML applications with recognized contact and PDF fields. Account registration and activation have end-to-end coverage on the local recruitment fixture. Check the [portal compatibility matrix](docs/portal-compatibility.md) for live and controlled test results.
 
 ## 🛠 Tech Stack
 
@@ -44,8 +44,8 @@ AI-powered job application preparation, resume generation and tracking for Windo
 1. Install `release/NexaplyxAI-Setup.exe` when available (development builds are unsigned).
 2. Configure your Gemini API key and select a model in Settings.
 3. Import or create and verify your candidate profile.
-4. Paste a hosted Greenhouse job URL and click **Start Agent**.
-5. Review the generated resume, fill supported fields in Edge and submit manually.
+4. Paste public HTTPS job URLs into the dashboard. Leave the submission box clear to review first. Select it to authorize submission on supported forms for this batch.
+5. Start the agent. Open the application record to review the documents, receipt, or reason the employer needs you to continue in your browser.
 
 ## 💻 Development
 
@@ -91,7 +91,7 @@ npm --prefix web-app run dev
 npm --prefix web-app run build
 ```
 
-The hosted app uses browser storage; Gemini, Gmail and managed-browser workflows remain in the desktop app. The local paired web companion requires the desktop app to remain running.
+The hosted app uses browser storage. Select **Open in local agent** for a tracked HTTPS posting on the production site to open an editable draft in the Chrome extension. Confirm the job there to start the paired Windows worker. The Windows app must be running.
 
 Chromium-based browsers can install the hosted workspace from the browser menu. Launching it offline displays a reconnect page. The job lookup API and the workspace require a connection.
 
@@ -103,17 +103,17 @@ To verify the PWA locally, run `npm --prefix web-app run start` after building, 
 2. Extract `release/NexaplyxAI-Chrome.zip`. Open `chrome://extensions`, enable Developer mode, select **Load unpacked**, and choose the folder containing `manifest.json`.
 3. In desktop **Settings → Chrome extension**, select **Copy Chrome pairing code**. Paste the two-minute code into the extension and select **Pair Chrome**.
 4. Open a supported public job in Chrome and click the extension, or paste a job URL in the extension. Select **Apply with NEXAPLYX** to start the same local workflow the desktop uses. Use **Open dashboard** for resume files and decisions, or **Open side panel** to monitor progress.
-5. For live hosted Greenhouse jobs, use the dashboard to open the assisted Edge form, confirm the fields, and review and submit the application yourself. In the separate recruitment fixture, the local web dashboard can approve a synthetic submission and Chrome shows its verified receipt.
+5. On the matching employer form, invoke the extension and choose **Fill verified contact fields** or **Share generated resume**. Check the completed fields and attachments on the page. Hosted Greenhouse also supports assisted filling in Edge.
 
 Run `pwsh -File scripts/build-extension.ps1` to package the Chrome ZIP. For source-only development, `pwsh -File scripts/register_chrome.ps1` registers the locally built host if there is no conflicting installation. Use **Revoke Chrome sessions** to disconnect all paired Chrome sessions. Pair again after restarting Chrome or the local backend.
 
 The public hosted app supports tracking and importing public posting details. Use **Open dashboard** from the extension or **Open web app** from the desktop for the workspace that shares your local data.
 
-The Chrome extension uses Manifest V3, Chrome Native Messaging, and the local agent. It reads only the current tab URL upon an explicit extension invocation. It never receives the full candidate profile or credentials.
+The Chrome extension uses Manifest V3, the active-tab permission and Native Messaging. Each form action requests only that job's verified contact fields or its generated resume. Employers may upload a file immediately when selected.
 
 ## 🔒 Privacy & Documentation
 
-Desktop data is stored under `%LOCALAPPDATA%\NexaplyxAI`. Selected profile facts are sent to Gemini for analysis; API usage may be billable. Gmail access is optional and read-only.
+Desktop data is stored under `%LOCALAPPDATA%\NexaplyxAI`. Gemini receives the extracted posting text. Analysis may incur API charges. Gmail access is optional and read-only.
 
 See [Architecture, Security & Compatibility](docs/architecture.md) for implementation and testing details.
 

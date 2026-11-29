@@ -1,5 +1,7 @@
 # NEXAPLYX AI application audit
 
+This is the historical audit of the 57-section brief. The [cross-portal audit](portal-compatibility.md) covers the newer 71-section brief and current portal support.
+
 **Decision, 29 November 2026.** The current application supports preparing and tracking applications. It falls short of the brief’s production acceptance gate for autonomous submission. A real employer posting reaches a manual handoff. The automated registration-to-receipt path runs against the local recruitment test portal. Its end-to-end tests substitute Gemini analysis and exercise actual browser interactions.
 
 **Scope.** This review covers the local working tree based on commit `5931bed`, including the local PWA and queue changes. The baseline is the supplied 57-section *Fully Autonomous AI Job Application Platform* brief, SHA-256 `FD2B307E2ED981349806712964161588DC43498C1A6B6C7B2BAA1B54E17BA785`. Build and test results below describe this checkout. Production Vercel and previously packaged installers can contain earlier revisions.

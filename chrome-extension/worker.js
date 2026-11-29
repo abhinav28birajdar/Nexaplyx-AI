@@ -1,3 +1,5 @@
+import { fillApplicationFields } from './form-fields.js'
+
 const host = 'com.nexaplyx.agent'
 const pending = new Map()
 let connection
@@ -35,10 +37,20 @@ function native(action, details) {
 }
 
 async function process(message) {
-  if (!message || !['pair', 'status', 'start', 'pause', 'resume', 'disconnect', 'dashboard'].includes(message.action)) {
+  if (!message || !['pair', 'status', 'start', 'pause', 'resume', 'disconnect', 'dashboard', 'form-contact', 'form-resume'].includes(message.action)) {
     return { error: 'Unknown extension action.' }
   }
   const { session } = await chrome.storage.session.get('session')
+  if (message.action === 'form-contact' || message.action === 'form-resume') {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+    if (!tab?.id || !tab.url?.startsWith('https://') || tab.url !== message.url) return { error: 'Reopen the extension on the intended application tab.' }
+    const result = await native(message.action, { session, job_id: message.job_id, url: tab.url })
+    if (!result.data) return result
+    const [filled] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id }, func: fillApplicationFields, args: [tab.url, message.action, result.data],
+    })
+    return { data: { count: filled.result } }
+  }
   const response = await native(message.action, {
     session: session ?? '',
     code: typeof message.code === 'string' ? message.code.trim().slice(0, 64) : '',
@@ -66,5 +78,18 @@ async function process(message) {
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('workspace.html')) return false
   process(message).then(reply, () => reply({ error: 'Unable to reach the local agent.' }))
+  return true
+})
+
+// The hosted tracker can open an editable draft. Starting a job requires a click inside the extension.
+chrome.runtime.onMessageExternal.addListener((message, sender, reply) => {
+  if (!['https://nexaplyx-ai.vercel.app', 'https://nexaplyxai.vercel.app'].includes(sender.origin) || sender.frameId !== 0 ||
+      message?.action !== 'open-job-draft' || typeof message.url !== 'string' || message.url.length > 3000) return false
+  let job
+  try { job = new URL(message.url) } catch { return false }
+  if (job.protocol !== 'https:' || job.username || job.password || job.port) return false
+  const workspace = new URL(chrome.runtime.getURL('workspace.html'))
+  workspace.hash = new URLSearchParams({ job: job.href }).toString()
+  chrome.tabs.create({ url: workspace.href }).then(() => reply({ opened: true }), () => reply({ opened: false }))
   return true
 })

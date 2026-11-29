@@ -72,6 +72,20 @@ def main():
                                 return { issued: Boolean(first.data?.code), duplicate: second.status }
                             }""")
                             assert replay == {"issued": True, "duplicate": 409}
+                            tracker = context.new_page()
+                            origin_url = "https://nexaplyx-ai.vercel.app/"
+                            tracker.route(origin_url, lambda route: route.fulfill(content_type="text/html", body="<title>Test tracker</title>"))
+                            tracker.goto(origin_url)
+                            job_url = "https://careers.example.org/jobs/42"
+                            with context.expect_page() as draft:
+                                result = tracker.evaluate("""async ({id, url}) => chrome.runtime.sendMessage(
+                                    id, {action: 'open-job-draft', url})""",
+                                    {"id": origin.split("/")[2], "url": job_url})
+                            assert result == {"opened": True}
+                            draft.value.wait_for_function("document.getElementById('url')?.value === 'https://careers.example.org/jobs/42'")
+                            assert api.get("/api/jobs").raise_for_status().json() == []
+                            draft.value.close()
+                            tracker.close()
                             api.post("/api/chrome/revoke").raise_for_status()
                             page.get_by_text("Pair Chrome with the desktop app first.", exact=True).wait_for(timeout=20000)
                         finally:
@@ -79,7 +93,7 @@ def main():
             finally:
                 backend.terminate()
                 backend.wait(timeout=15)
-    print("Chromium paired with the frozen native host, read status, rejected a replay, and honored revocation.")
+    print("Chromium paired with the frozen host, opened a hosted draft without queuing it, rejected a replay and honored revocation.")
 
 
 if __name__ == "__main__":

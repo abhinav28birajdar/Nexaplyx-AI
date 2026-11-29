@@ -57,7 +57,9 @@ def initialize():
         db.execute("BEGIN IMMEDIATE")
         if not any(column["name"] == "cover_letter" for column in db.execute("PRAGMA table_info(jobs)")):
             db.execute("ALTER TABLE jobs ADD COLUMN cover_letter TEXT")
-        db.execute("PRAGMA user_version = 4")
+        if not any(column["name"] == "auto_submit" for column in db.execute("PRAGMA table_info(jobs)")):
+            db.execute("ALTER TABLE jobs ADD COLUMN auto_submit INTEGER NOT NULL DEFAULT 0")
+        db.execute("PRAGMA user_version = 5")
         interrupted = db.execute("SELECT id,state FROM jobs WHERE state IN ('running','submitting')").fetchall()
         for job in interrupted:
             state = "uncertain" if job["state"] == "submitting" else "paused"
