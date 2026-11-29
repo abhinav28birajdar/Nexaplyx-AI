@@ -54,3 +54,9 @@ Live examples used public reads only. [Lever posting](https://jobs.lever.co/pala
 Run the Windows suite with `pwsh -File scripts/test.ps1`. For a repeatable read-only live check, set `NEXAPLYX_LIVE_POSTING_URL` and run `python -m pytest backend/tests/test_live.py -k public_posting_read` in the configured backend environment.
 
 The public provider readers use documented posting interfaces. [Lever Postings API](https://github.com/lever/postings-api) · [Ashby Job Postings API](https://developers.ashbyhq.com/docs/public-job-posting-api) · [SmartRecruiters Posting API](https://developers.smartrecruiters.com/docs/posting-api)
+
+## Release verification
+
+The Windows backend suite passed 38 tests with read-only live Workday and Greenhouse checks enabled. Live Gemini and Gmail checks were excluded from that count. Separate tests exercised the unpacked desktop, frozen Native Messaging host, Chrome pairing and revocation, encrypted profile transfer, PWA offline recovery, and the published tracker's handoff to the real extension.
+
+The production tracker imported descriptions for the Lever, Ashby and SmartRecruiters examples above. It saved the supplied Workday application as a link. The Windows reader retrieved the Workday description from the same URL. Employer submissions were exercised using controlled servers and synthetic applicants.
