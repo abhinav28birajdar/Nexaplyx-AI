@@ -128,8 +128,8 @@ async def run(job_id, candidate, submission):
         update(job_id, "uncertain" if submission else "failed", message, error=message)
     finally:
         workers.pop(job_id, None)
-        # A queued item proceeds only following verified submission.
-        if job(job_id)["state"] == "applied":
+        # A Greenhouse handoff frees the worker to prepare the next posting.
+        if job(job_id)["state"] in {"applied", "manual"}:
             launch_next()
 
 

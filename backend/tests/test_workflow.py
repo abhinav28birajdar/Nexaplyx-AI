@@ -356,10 +356,13 @@ def test_greenhouse_requires_manual_submission(api, monkeypatch):
         return "Software Engineer posting"
 
     monkeypatch.setattr(browser, "posting", posting)
-    url = "https://job-boards.greenhouse.io/example/jobs/42"
-    added = api.post("/api/jobs", json={"urls": [url]})
+    urls = [f"https://job-boards.greenhouse.io/example/jobs/{number}" for number in (42, 43)]
+    added = api.post("/api/jobs", json={"urls": urls})
+    assert added.status_code == 200
     job_id = added.json()["id"]
+    queued_id = next(row["id"] for row in api.get("/api/jobs").json() if row["url"] == urls[1])
     assert wait_for(api, job_id, "manual")["document"]
+    assert wait_for(api, queued_id, "manual")["document"]
     assert api.post(f"/api/jobs/{job_id}/submit").status_code == 409
 
 

@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { ServiceWorker } from './service-worker'
 import '../styles.css'
 
 export const metadata: Metadata = {
@@ -10,6 +11,6 @@ export default function Layout({ children }: Readonly<{ children: React.ReactNod
   const themeBootstrap = "try { const theme = localStorage.getItem('nexaplyx-theme'); if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme } catch {}"
   return <html lang="en" suppressHydrationWarning>
     <head><script dangerouslySetInnerHTML={{ __html: themeBootstrap }} /></head>
-    <body>{children}</body>
+    <body>{children}<ServiceWorker /></body>
   </html>
 }

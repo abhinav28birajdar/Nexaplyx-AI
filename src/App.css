@@ -13,7 +13,7 @@
 .brand { display: flex; align-items: center; gap: 10px; white-space: nowrap; border: none; background: transparent; padding: 3px; }
 .brand strong { font-size: 15px; letter-spacing: .07em; }
 .brand em { color: var(--cyan); font-style: normal; }
-.mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--rose); color: white; flex-shrink: 0; }
+.brand img { display: block; flex-shrink: 0; }
 nav { display: grid; gap: 5px; }
 nav button { display: flex; align-items: center; gap: 11px; width: 100%; padding: 11px 12px; color: var(--muted); border: 1px solid transparent; background: transparent; text-align: left; }
 nav button:hover, nav button[aria-current] { color: var(--accent); background: var(--raised); border-color: var(--border); }

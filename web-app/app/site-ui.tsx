@@ -26,7 +26,7 @@ export function Header() {
   const product = useRef<HTMLDetailsElement>(null)
 
   return <header className="site-header">
-    <a href="#top" className="brand"><span aria-hidden="true">N</span> NEXAPLYX AI</a>
+    <a href="#top" className="brand"><img src="/icons/nexaplyx-mark.png" width="34" height="34" alt="" /> NEXAPLYX AI</a>
     <nav aria-label="Main navigation">
       <details className="product-menu" ref={product} onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false

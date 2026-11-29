@@ -93,6 +93,10 @@ npm --prefix web-app run build
 
 The hosted app uses browser storage; Gemini, Gmail and managed-browser workflows remain in the desktop app. The local paired web companion requires the desktop app to remain running.
 
+Chromium-based browsers can install the hosted workspace from the browser menu. Launching it offline displays a reconnect page. The job lookup API and the workspace require a connection.
+
+To verify the PWA locally, run `npm --prefix web-app run start` after building, then run `python scripts/smoke_pwa.py http://localhost:3000/` with Chrome and Python Playwright installed.
+
 ## Chrome extension and shared local agent
 
 1. Install the current Windows build and open NEXAPLYX AI. The installer registers the matching Chrome Native Messaging host for the current Windows user.

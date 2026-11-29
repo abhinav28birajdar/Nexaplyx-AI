@@ -138,6 +138,10 @@ The Chrome host uses a little-endian length prefix, a 16 KiB frame limit, versio
 The synthetic end-to-end test starts a job through the Chrome API, reaches the approval checkpoint, approves through a paired web session, and sees the verified confirmation through Chrome. The original fixture tests cover first-time registration, activation, resume upload, duplicate prevention, and account reuse.
 
 The full brief remains open. Live Greenhouse coverage is assisted; live account creation, Gmail-driven activation, CAPTCHA/MFA recovery, employer-specific screening, and live autonomous submission remain pending. The production hosted app uses its own browser-local tracker. The local web workspace and Chrome extension share the Windows agent.
+
+After preparing a hosted Greenhouse job, the local agent leaves it ready for review and prepares the next queued posting. The agent stops after an interrupted submission so an uncertain application can be verified before further action.
+
+The hosted PWA uses a Next.js manifest and standalone display. Its service worker caches the offline reconnect page only. Job lookup responses and candidate or application data do not go into the service-worker cache.
 - Verification on Windows: 13 backend tests passed and three credential-dependent live checks were skipped. The cross-interface test also passed after adding browser approval and receipt verification.
 - An isolated Windows Chromium profile loaded the unpacked extension and launched the frozen Native Messaging host. It paired, read local status, and lost access after revocation. The frozen executable rejected an unapproved extension origin and produced a framed offline response for its approved origin.
 - The unsigned Windows installer built successfully. The packaged app started its backend, saved a synthetic profile, and displayed Chrome pairing and revocation controls. The Chrome ZIP's extension ID matches the packaged Native Messaging manifest.

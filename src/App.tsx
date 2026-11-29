@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Activity, ArrowUpRight, Bot, BriefcaseBusiness, ChartNoAxesColumn, FileText, Globe2, LayoutDashboard, ListOrdered, Mail, MessageCircle, Settings, ShieldCheck, UserRound, Zap } from 'lucide-react'
+import { Activity, ArrowUpRight, Bot, BriefcaseBusiness, ChartNoAxesColumn, FileText, Globe2, LayoutDashboard, ListOrdered, Mail, MessageCircle, Settings, ShieldCheck, UserRound } from 'lucide-react'
 import './App.css'
 import { Analytics, type AnalyticsSummary } from './Analytics'
 import { outcomeLabels, type ApplicationOutcome } from './applicationOutcomes'
@@ -278,7 +278,7 @@ function App() {
   return <div className={'app theme-' + theme + (collapsed ? ' collapsed' : '')}>
     <aside className="sidebar">
       <button className="brand" onClick={() => setCollapsed(!collapsed)} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
-        <span className="mark"><Zap size={19} fill="currentColor" /></span><strong>NEXAPLYX <em>AI</em></strong>
+        <img src="./assets/nexaplyx-mark.png" width="38" height="38" alt="" /><strong>NEXAPLYX <em>AI</em></strong>
       </button>
       <nav aria-label="Workspace">{navigation.map(([name, Icon]) =>
         <button key={name} title={name} aria-current={page === name ? 'page' : undefined} onClick={() => visit(name)}>

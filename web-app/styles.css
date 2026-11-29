@@ -66,7 +66,7 @@ body { margin: 0; }
 a { color: inherit; }
 .site-header a:hover, .site-footer a:hover, .inline-link:hover { text-decoration: underline; }
 .brand { display: inline-flex; align-items: center; gap: 10px; letter-spacing: -.03em; white-space: nowrap; }
-.brand span { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--rose); color: white; font-weight: 850; }
+.brand img { display: block; flex-shrink: 0; }
 .header-actions .theme-picker { width: auto; }
 .intro { display: grid; gap: 36px; padding: clamp(38px, 6vw, 84px) 0 48px; }
 .intro-copy { max-width: 880px; }
@@ -255,7 +255,6 @@ button:disabled { opacity: .58; cursor: default; }
 .site-footer > div a { color: var(--accent-text); }
 @media (hover: hover) {
   .platform:hover { border-color: var(--accent-text); box-shadow: 0 8px 24px #9f123514; }
-  .brand:hover span { background: var(--rose-hover); }
   .job:hover strong { color: var(--accent-text); }
 }
 @media (max-width: 740px) {
