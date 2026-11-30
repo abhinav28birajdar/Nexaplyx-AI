@@ -23,7 +23,7 @@ Live examples used public reads only. [Lever posting](https://jobs.lever.co/pala
 
 - A native application can have up to ten same-origin pages with recognized Next or Continue controls and one final submission. The worker validates names, email, supported professional fields, user-supplied screening answers and requested PDF uploads. A receipt needs an affirmative response and one application reference.
 - A session, script-dependent form, security challenge, declaration, unsupported question, changed posting, ambiguous field or unsupported file type sends the job to the user for completion. After sending, an unclear response leaves the job in **Submission uncertain**. The worker does not replay it.
-- In Chrome, invoke the paired extension on the tracked URL or its matching application path. Separate actions fill empty, uniquely labeled contact inputs and share the job's generated resume with a single identifiable file input. A site can start uploading as soon as a file is selected. Larger files can be attached directly from the dashboard. Dynamic portals need their own browser test before claiming field-level support.
+- In Chrome, invoke the paired extension on the tracked URL or its matching application path. Separate actions fill empty, uniquely labeled contact, professional and education inputs on recognized application forms or wizard steps, and share the job's generated resume with a single identifiable file input. A site can start uploading as soon as a file is selected. Larger files can be attached directly from the dashboard. Dynamic portals need their own browser test before claiming field-level support.
 - On the production hosted tracker, **Open in local agent** opens a draft in the Chrome extension. The candidate starts it there. The local dashboard shows the worker's progress and receipts. The standalone tracker supports browser storage or an encrypted account workspace. A signed-in user can queue a posting for review on a paired Windows computer.
 
 ## Audit of the wider brief
@@ -57,7 +57,7 @@ The public provider readers use documented posting interfaces. [Lever Postings A
 
 ## Version 1.6 verification
 
-The database suite exercises account isolation, concurrent revision conflicts, worker capabilities and revocation. The Windows suite includes a controlled two-page form with a screening pause, genuine PDFs and a final receipt, plus duplicate cloud delivery, research-only and resume-only runs. Public email delivery and live Gemini and Gmail access require working provider configuration.
+The database suite exercises account isolation, concurrent revision conflicts, worker capabilities and revocation. The Windows suite includes a controlled two-page form with a screening pause, genuine PDFs and a final receipt, plus duplicate cloud delivery, research-only and resume-only runs. A real production signup, confirmed password login, web-to-desktop request for the NTT posting, local PDF generation, cloud status update and worker revocation passed. The Windows suite passed 43 tests with Workday and Greenhouse reads enabled. Live Gemini inference and Gmail access still require working provider credentials.
 
 ## Version 1.5 verification
 

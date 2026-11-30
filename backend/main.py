@@ -421,7 +421,7 @@ async def chrome_message(request: Request, message: ChromeMessage):
                 "fixture": service["test_portal"], "jobs": jobs}
     if message.action == "start":
         return await add_jobs(URLs(urls=[message.url], analysis_mode=message.analysis_mode))
-    if message.action in {"form-contact", "form-resume"}:
+    if message.action in {"form-contact", "form-profile", "form-resume"}:
         selected = workflow.job(message.job_id)
         if selected["state"] not in {"manual", "review"} or not selected["profile_id"]:
             raise HTTPException(409, "Prepare the application before filling contact details.")
@@ -445,6 +445,9 @@ async def chrome_message(request: Request, message: ChromeMessage):
             if len(data) > 10000 or not data.startswith(b"%PDF-"):
                 raise HTTPException(409, "Open this resume in the dashboard and attach it directly.")
             return {"name": path.name, "pdf": base64.b64encode(data).decode("ascii")}
+        if message.action == "form-profile":
+            verified = candidate.get("application_fields") or {}
+            return {key: verified[key] for key in ApplicationFields.model_fields if verified.get(key)}
         return {key: candidate[key] for key in ("name", "email", "first_name", "last_name", "phone") if candidate.get(key)}
     if message.action in ("pause", "resume") and message.job_id:
         action = "start" if message.action == "resume" else "pause"

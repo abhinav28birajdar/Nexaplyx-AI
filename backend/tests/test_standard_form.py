@@ -218,6 +218,8 @@ def test_paired_chrome_scopes_contacts_and_document_to_job(api, monkeypatch, emp
     assert send("form-contact", JOB + "/apply").raise_for_status().json() == {
         "name": "Test Candidate", "email": "test@example.test"}
     assert send("form-resume", JOB.replace("42", "43")).status_code == 409
+    assert send("form-profile", JOB + "/apply/my-experience").raise_for_status().json() == {}
+    assert send("form-profile", JOB.replace("42", "43") + "/apply/my-experience").status_code == 409
     resume = send("form-resume", JOB).raise_for_status().json()
     assert base64.b64decode(resume["pdf"]).startswith(b"%PDF-")
     assert resume["name"] == f"resume-{job}.pdf"
@@ -243,6 +245,12 @@ def test_active_browser_form_fields_and_upload():
         assert page.get_by_label("Resume").evaluate("el => el.files[0].name") == "resume-1.pdf"
         assert page.evaluate(apply, [JOB, "form-resume", document]) == 0
         assert page.evaluate(apply, [JOB + "3", "form-contact", contact]) == 0
+        page.set_content('<main><h1>My Experience</h1><span id="employer">Current company</span>'
+                         '<input aria-labelledby="employer"><button>Save and Continue</button></main>')
+        assert page.evaluate(apply, [JOB, "form-profile", {"current_company":"Example Company"}]) == 1
+        assert page.get_by_label("Current company").input_value() == "Example Company"
+        page.set_content('<main><h1>Newsletter</h1><label>Email<input type="email"></label><button>Next</button></main>')
+        assert page.evaluate(apply, [JOB, "form-contact", contact]) == 0
 
 
 @pytest.mark.parametrize("provider", ["Lever", "Ashby", "SmartRecruiters"])

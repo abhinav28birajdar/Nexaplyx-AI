@@ -51,9 +51,9 @@ function jobs(items) {
     if (activeUrl && ['review', 'manual'].includes(item.state)) {
       const target = new URL(item.url)
       const active = new URL(activeUrl)
-      const formPaths = ['/apply', '/application'].map(suffix => target.pathname.replace(/\/$/, '') + suffix)
+      const jobPath = path => path.replace(/\/$/, '').replace(/\/(?:apply|application)(?:\/(?:applyManually|my-information|my-experience|application-questions|step-[1-9][0-9]?))?$/, '')
       if (target.origin === active.origin && target.search === active.search && target.hash === active.hash &&
-          (target.pathname === active.pathname || formPaths.includes(active.pathname.replace(/\/$/, '')))) {
+          (target.pathname === active.pathname || (jobPath(target.pathname) && jobPath(target.pathname) === jobPath(active.pathname)))) {
         const fill = document.createElement('button')
         fill.type = 'button'
         fill.textContent = 'Fill verified contact fields on ' + active.hostname
@@ -64,6 +64,16 @@ function jobs(items) {
           } catch (error) { get('message').textContent = error.message }
         })
         row.append(document.createElement('br'), fill)
+        const professional = document.createElement('button')
+        professional.type = 'button'
+        professional.textContent = 'Fill verified education, work and profile links on ' + active.hostname
+        professional.addEventListener('click', async () => {
+          try {
+            const { count } = await request('form-profile', { job_id: item.id, url: activeUrl })
+            get('message').textContent = count ? 'Filled ' + count + ' profile fields. Review them before continuing.' : 'No matching empty fields with verified profile values.'
+          } catch (error) { get('message').textContent = error.message }
+        })
+        row.append(document.createElement('br'), professional)
         const resume = document.createElement('button')
         resume.type = 'button'
         resume.textContent = 'Share generated resume with ' + active.hostname

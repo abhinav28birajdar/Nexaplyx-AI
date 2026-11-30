@@ -88,7 +88,7 @@ Support Light, Dark, and System settings. Default to the operating system prefer
 
 ### Responsive public site
 
-Build a responsive header with the NEXAPLYX AI brand, product navigation, theme control, a visible [GitHub repository link](https://github.com/abhinav28birajdar/Nexaplyx-AI), and a primary workspace action. Group existing features under a keyboard-accessible Product menu on wide screens and use a single-column disclosure menu on mobile.
+Build a responsive header with the NEXAPLYX AI brand, product navigation, theme control, a visible [GitHub repository link](https://github.com/abhinav28birajdar/Nexaplyx.ai), and a primary workspace action. Group existing features under a keyboard-accessible Product menu on wide screens and use a single-column disclosure menu on mobile.
 
 Lead with a large two-line headline, a short benefit statement, a rose primary CTA, and an interactive demo for posting import, candidate profile, and progress tracking. Follow with Web, Windows, and Chrome entry points and concise setup information. Label illustrative previews as demos. Link the hosted tracker directly and provide inline Windows and Chrome setup guidance where a published download is unavailable.
 
@@ -104,7 +104,7 @@ Vary feedback by control. Lift primary buttons subtly, shift arrow icons, underl
 
 ### Footer and author links
 
-Use the credit **Built by Abhinav** and link it to [Abhinav’s portfolio](https://abhinav28birajdar.vercel.app/). Include the [GitHub repository](https://github.com/abhinav28birajdar/Nexaplyx-AI) again at the bottom. Include the public profiles listed on [Abhinav’s GitHub profile](https://github.com/abhinav28birajdar).
+Use the credit **Built by Abhinav** and link it to [Abhinav’s portfolio](https://abhinav28birajdar.vercel.app/). Include the [GitHub repository](https://github.com/abhinav28birajdar/Nexaplyx.ai) again at the bottom. Include the public profiles listed on [Abhinav’s GitHub profile](https://github.com/abhinav28birajdar).
 
 - [GitHub profile](https://github.com/abhinav28birajdar)
 - [LinkedIn](https://www.linkedin.com/in/abhinav28birajdar/)

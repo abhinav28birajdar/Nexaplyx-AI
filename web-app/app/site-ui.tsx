@@ -5,7 +5,7 @@ import gsap from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'framer-motion'
 
-const repository = 'https://github.com/abhinav28birajdar/Nexaplyx-AI'
+const repository = 'https://github.com/abhinav28birajdar/Nexaplyx.ai'
 const socials = [
   ['GitHub profile', 'https://github.com/abhinav28birajdar'],
   ['LinkedIn', 'https://www.linkedin.com/in/abhinav28birajdar/'],
@@ -160,7 +160,8 @@ export function Platforms() {
         <p>{platform.description}</p>
         {platform.href ? <a className="inline-link" href={platform.href}>{platform.action}</a> :
           <details className="platform-setup"><summary>Setup</summary><p>{platform.setup}</p>
-            <a className="inline-link" href={repository + '/actions/workflows/windows.yml'}>Find Windows and Chrome builds</a></details>}
+            <a className="inline-link" href={repository + '/releases/latest/download/' + (platform.title === 'Windows desktop' ? 'NexaplyxAI-Setup.exe' : 'NexaplyxAI-Chrome.zip')}>
+              {platform.title === 'Windows desktop' ? 'Download Windows installer' : 'Download Chrome extension'}</a></details>}
       </article>)}
     </div>
   </section>

@@ -35,6 +35,45 @@ export function CloudWorkspace({ onOpen }: { onOpen: (vault: Vault | null) => vo
   const [message, setMessage] = useState('')
   const [conflict, setConflict] = useState(false)
   const [register, setRegister] = useState(false)
+  const [ready, setReady] = useState(false)
+  const [recovery, setRecovery] = useState<'request' | 'change' | null>(null)
+
+  useEffect(() => {
+    const fragment = new URLSearchParams(window.location.hash.slice(1))
+    const access = fragment.get('access_token'), refresh = fragment.get('refresh_token')
+    if (client && (access || fragment.has('error_description'))) {
+      history.replaceState(null, '', location.pathname + location.search)
+      if (fragment.get('type') === 'recovery' && access && refresh) {
+        void client.auth.setSession({ access_token: access, refresh_token: refresh }).then(({ error }) => {
+          if (error) setMessage('The password reset link expired. Request a new one.')
+          else setRecovery('change')
+        })
+      } else setMessage(fragment.has('error_description') ? 'This email link expired. Request another link.' :
+        'Email confirmed. Sign in to unlock your workspace.')
+    }
+    setReady(true)
+  }, [])
+
+  async function recover(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!client || busy) return
+    const fields = new FormData(event.currentTarget)
+    setBusy(true)
+    try {
+      if (recovery === 'change') {
+        const { error } = await client.auth.updateUser({ password: String(fields.get('password')) })
+        if (error) throw error
+        await client.auth.signOut({ scope: 'local' })
+        setMessage('Password updated. Sign in using your new password and existing sync passphrase.')
+      } else {
+        const { error } = await client.auth.resetPasswordForEmail(String(fields.get('email')).trim(), { redirectTo: location.origin + '/' })
+        if (error) throw error
+        setMessage('Check your email for a password reset link.')
+      }
+      setRecovery(null)
+    } catch (err) { setMessage(err instanceof Error ? err.message : 'Could not reset the password.') }
+    finally { setBusy(false) }
+  }
 
   async function transmit(s: Connection) {
     const p = s.pending
@@ -172,19 +211,25 @@ export function CloudWorkspace({ onOpen }: { onOpen: (vault: Vault | null) => vo
   }
 
   if (!client) return null
-  return <section className="panel" id="account" aria-label="Account synchronization"><details open={connected ? true : undefined}>
+  return <section className="panel" id="account" aria-label="Account synchronization"><details open={connected || recovery ? true : undefined}>
     <summary>Account and encrypted sync</summary>
     {connected ? <div className="actions">
       <button disabled={busy} onClick={() => void refresh()}>Sync now</button>
       {conflict && <><button disabled={busy} onClick={() => void refresh(false)}>Replace device edits with cloud copy</button>
         <button disabled={busy} onClick={() => void refresh(true)}>Replace cloud copy with device edits</button></>}
       <button disabled={busy} onClick={() => void signOut()}>Lock and sign out</button></div> :
-      <form onSubmit={signIn}><p>Your account workspace holds an encrypted profile and job tracker. Keep the same sync passphrase on each device. Losing it prevents recovery.</p>
+      recovery ? <form method="post" onSubmit={recover}>
+        {recovery === 'change' ? <label>New account password<input name="password" type="password" minLength={8} autoComplete="new-password" required /></label> :
+          <label>Recovery email<input name="email" type="email" autoComplete="email" required /></label>}
+        <div className="actions"><button disabled={!ready || busy}>{recovery === 'change' ? 'Save new password' : 'Send reset link'}</button>
+          <button type="button" disabled={busy} onClick={() => setRecovery(null)}>Back to sign in</button></div>
+      </form> : <form method="post" onSubmit={signIn}><p>Your account workspace holds an encrypted profile and job tracker. Keep the same sync passphrase on each device. Losing it prevents recovery.</p>
         <label>Account email<input type="email" name="email" autoComplete="username" required /></label>
         <label>Account password<input type="password" name="password" autoComplete={register ? 'new-password' : 'current-password'} required /></label>
         <label>Sync passphrase<input type="password" name="passphrase" autoComplete="off" minLength={12} maxLength={256} required /></label>
-        <div className="actions"><button disabled={busy}>{register ? 'Create account' : 'Sign in and unlock'}</button>
-        <button type="button" disabled={busy} onClick={() => setRegister(!register)}>{register ? 'Use existing account' : 'Register a new account'}</button></div>
+        <div className="actions"><button disabled={!ready || busy}>{register ? 'Create account' : 'Sign in and unlock'}</button>
+        <button type="button" disabled={!ready || busy} onClick={() => setRegister(!register)}>{register ? 'Use existing account' : 'Register a new account'}</button>
+        {!register && <button type="button" disabled={!ready || busy} onClick={() => setRecovery('request')}>Forgot password?</button>}</div>
       </form>}
     {connected && <WorkerQueue client={client} project={project!} publicKey={publicKey!}
       owner={connected.owner} passphrase={connected.passphrase} />}

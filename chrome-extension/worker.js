@@ -37,11 +37,11 @@ function native(action, details) {
 }
 
 async function process(message) {
-  if (!message || !['pair', 'status', 'start', 'pause', 'resume', 'disconnect', 'dashboard', 'form-contact', 'form-resume'].includes(message.action)) {
+  if (!message || !['pair', 'status', 'start', 'pause', 'resume', 'disconnect', 'dashboard', 'form-contact', 'form-profile', 'form-resume'].includes(message.action)) {
     return { error: 'Unknown extension action.' }
   }
   const { session } = await chrome.storage.session.get('session')
-  if (message.action === 'form-contact' || message.action === 'form-resume') {
+  if (['form-contact', 'form-profile', 'form-resume'].includes(message.action)) {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
     if (!tab?.id || !tab.url?.startsWith('https://') || tab.url !== message.url) return { error: 'Reopen the extension on the intended application tab.' }
     const result = await native(message.action, { session, job_id: message.job_id, url: tab.url })

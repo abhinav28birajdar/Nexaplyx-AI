@@ -72,9 +72,15 @@ def exchange(url, method="GET", body=None, content_type=None, *, limit=LIMIT):
 def matches_application(saved_url, tab_url):
     job = urlsplit(public_url(saved_url))
     tab = urlsplit(public_url(tab_url))
-    path = job.path.rstrip("/")
-    return (job.netloc == tab.netloc and job.query == tab.query and job.fragment == tab.fragment
-            and (job.path == tab.path or (path and tab.path.rstrip("/") in (path + "/apply", path + "/application"))))
+    if job.netloc != tab.netloc or job.query != tab.query or job.fragment != tab.fragment:
+        return False
+    if job.path == tab.path:
+        return True
+    def job_path(path):
+        return re.sub(r"/(?:apply|application)(?:/(?:applyManually|my-information|my-experience|application-questions|step-[1-9][0-9]?))?/?$",
+                      "", path.rstrip("/"))
+    base = job_path(job.path)
+    return bool(base) and base == job_path(tab.path)
 
 
 def check_access(url):
