@@ -99,7 +99,7 @@ async function refresh() {
       'Start with a public HTTPS job posting. Open the dashboard for document review, submission or employer handoff.'
     get('pair').hidden = true
     get('connected').hidden = false
-    get('start-button').disabled = !state.profile_verified || !state.gemini_configured
+    get('start-button').disabled = !state.profile_verified || (get('preparation').value === 'gemini' && !state.gemini_configured)
     jobs(state.jobs)
   } catch (error) {
     get('connection').textContent = error.message
@@ -116,9 +116,10 @@ get('pair').addEventListener('submit', event => {
   get('code').value = ''
   void act('pair', { code })
 })
+get('preparation').addEventListener('change', refresh)
 get('start').addEventListener('submit', event => {
   event.preventDefault()
-  void act('start', { url: get('url').value })
+  void act('start', { url: get('url').value, analysis_mode: get('preparation').value })
 })
 for (const action of ['dashboard', 'disconnect']) {
   get(action).addEventListener('click', () => void act(action))

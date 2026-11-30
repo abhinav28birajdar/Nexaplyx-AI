@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 from urllib.parse import urlsplit
+from playwright.async_api import TimeoutError as BrowserTimeout
 
 from backend import browser, documents, greenhouse_assist, integrations, matching, public_portal, standard_form, store
 
@@ -11,6 +12,7 @@ RECOVERABLE = {"paused", "failed", "queued"}
 frames = {}
 workers = {}
 assists = {}
+answer_waiters = {}
 
 
 def job(job_id):
@@ -29,6 +31,8 @@ def job(job_id):
         result["test_portal"] = browser.demo(result["url"])
         result["greenhouse"] = urlsplit(result["url"]).hostname in browser.GREENHOUSE
         screening = db.execute("SELECT question,answer FROM screening_answers WHERE job_id=?", (job_id,)).fetchone()
+        if not screening and result["state"] == "needs_answer":
+            screening = db.execute("SELECT question,answer FROM form_answers WHERE job_id=? AND answer IS NULL ORDER BY rowid DESC LIMIT 1", (job_id,)).fetchone()
         result["screening"] = dict(screening) if screening else None
         return result
 
@@ -45,8 +49,18 @@ def update(job_id, state, message, **fields):
         write_update(db, job_id, state, message, **fields)
 
 
-def save_screening_answer(job_id, answer, reusable):
+def save_screening_answer(job_id, answer, reusable, question=None):
     current = job(job_id)
+    if current["state"] == "needs_answer" and job_id in answer_waiters:
+        expected, future, sent = answer_waiters[job_id]
+        if question != expected or future.done():
+            raise browser.WorkflowError("This question has changed. Review the current form step.")
+        with store.connection() as db:
+            db.execute("UPDATE form_answers SET answer=?,reusable=? WHERE job_id=? AND question=?",
+                       (answer, int(reusable), job_id, expected))
+            write_update(db, job_id, "submitting" if sent else "running", "Answer saved. Continuing the authorized form.")
+        future.set_result(answer)
+        return job(job_id)
     if not current["test_portal"] or current["state"] != "needs_answer":
         raise browser.WorkflowError("This application is not waiting for a screening answer.")
     with store.connection() as db:
@@ -89,8 +103,11 @@ def profile(version=None):
 
 
 async def capture(job_id, page):
-    frames[job_id] = {"url": page.url, "image": base64.b64encode(
-        await page.screenshot(type="jpeg", quality=65, timeout=5000)).decode("ascii")}
+    try:
+        image = await page.screenshot(type="jpeg", quality=65, timeout=5000)
+    except BrowserTimeout:
+        return
+    frames[job_id] = {"url": page.url, "image": base64.b64encode(image).decode("ascii")}
 
 
 async def run(job_id, candidate, submission):
@@ -114,8 +131,32 @@ async def run(job_id, candidate, submission):
 
         signature = (current["analysis"] or {}).get("posting_fingerprint")
         async def send_standard(resume, letter):
+            async def ask(question):
+                # Shared recruiting hosts can serve multiple employers. Scope reuse to the same
+                # first path segment as well as the HTTPS host and verified profile version.
+                parts = urlsplit(current["url"])
+                scope = parts.netloc + "/" + parts.path.strip("/").split("/", 1)[0]
+                with store.connection() as db:
+                    row = db.execute("""SELECT a.answer FROM form_answers a JOIN jobs j ON j.id=a.job_id
+                        WHERE a.scope=? AND a.question=? AND j.profile_id=? AND a.answer IS NOT NULL
+                        AND (a.job_id=? OR a.reusable=1) ORDER BY a.rowid DESC LIMIT 1""",
+                        (scope, question, current["profile_id"], job_id)).fetchone()
+                    if row:
+                        return row["answer"]
+                    db.execute("""INSERT INTO form_answers(job_id,question,scope,sent) VALUES (?,?,?,?)
+                        ON CONFLICT(job_id,question) DO UPDATE SET sent=excluded.sent""", (job_id, question, scope, int(sending)))
+                    write_update(db, job_id, "needs_answer", "The employer requests a screening answer.")
+                future = asyncio.get_running_loop().create_future()
+                answer_waiters[job_id] = (question, future, sending)
+                try:
+                    return await future
+                finally:
+                    answer_waiters.pop(job_id, None)
+            def progress(step, final):
+                message = "Validating final submission" if final else "Sending verified fields to continue"
+                update(job_id, "submitting", f"Application step {step}. {message}.")
             reference = await standard_form.submit(
-                current["url"], candidate, browser.attachment(resume), browser.attachment(letter), signature, before_send)
+                current["url"], candidate, browser.attachment(resume), browser.attachment(letter), signature, before_send, progress, ask)
             update(job_id, "applied", f"Employer confirmed application reference {reference}.", confirmation=reference)
 
         if submission and generic:
@@ -130,15 +171,26 @@ async def run(job_id, candidate, submission):
         posting = await browser.posting(current["url"], frame)
         if current["test_portal"]:
             posting, question = posting
-        update(job_id, "running", "Posting loaded. Analyzing job requirements with Gemini.")
-        analysis = await integrations.analyze(posting, candidate["facts"])
-        document = documents.resume(job_id, candidate, analysis.relevant_fact_ids)
-        cover_letter = documents.cover_letter(job_id, candidate, analysis)
+        if current["analysis_mode"] == "local":
+            update(job_id, "running", "Reading the posting on this device.")
+            analysis = integrations.prepare_locally(posting, candidate["facts"])
+        else:
+            update(job_id, "running", "Posting loaded. Analyzing job requirements with Gemini.")
+            analysis = await integrations.analyze(posting, candidate["facts"])
         result = analysis.model_dump()
         if generic:
             signature = result["posting_fingerprint"] = public_portal.fingerprint(posting)
         result["skill_coverage"] = matching.skill_coverage(analysis.required_skills, candidate["facts"])
         stored_analysis = json.dumps(result)
+        if current["task_mode"] == "research":
+            update(job_id, "researched", "Posting research is ready.", analysis=stored_analysis)
+            return
+        document = documents.resume(job_id, candidate, analysis.relevant_fact_ids)
+        cover_letter = documents.cover_letter(job_id, candidate, analysis)
+        if current["task_mode"] == "resume":
+            update(job_id, "prepared", "Resume and cover letter are ready.", analysis=stored_analysis,
+                   document=document, cover_letter=cover_letter)
+            return
         if current["test_portal"]:
             prepare_fixture_review(job_id, current, question, stored_analysis, document, cover_letter)
         elif generic:
@@ -167,11 +219,11 @@ async def run(job_id, candidate, submission):
     finally:
         workers.pop(job_id, None)
         state = job(job_id)["state"]
-        if state in {"applied", "manual"} or (state == "review" and not current["test_portal"]):
+        if state in {"applied", "manual", "researched", "prepared"} or (state == "review" and not current["test_portal"]):
             launch_next()
 
 
-def launch(job_id, submission=False):
+def launch(job_id, submission=False, local=False):
     if workers:
         raise browser.WorkflowError("An agent run is already active.")
     current = job(job_id)
@@ -185,13 +237,15 @@ def launch(job_id, submission=False):
     else:
         if current["state"] not in RECOVERABLE:
             raise browser.WorkflowError("This application cannot be restarted.")
-        candidate = profile(current["profile_id"])
-        if not candidate or not candidate["verified"]:
+        research = current["task_mode"] == "research"
+        candidate = {"id": None, "facts": []} if research else profile(current["profile_id"])
+        if not research and (not candidate or not candidate["verified"]):
             raise browser.WorkflowError("Save and verify a candidate profile before starting.")
-        if not store.setting("gemini_model"):
+        mode = "local" if local else current["analysis_mode"]
+        if mode == "gemini" and not store.setting("gemini_model"):
             raise browser.WorkflowError("Configure Gemini in Settings before starting.")
         frames.clear()
-        update(job_id, "running", "Reading the job posting.", profile_id=candidate["id"])
+        update(job_id, "running", "Reading the job posting.", profile_id=candidate["id"], analysis_mode=mode)
     workers[job_id] = asyncio.create_task(run(job_id, candidate, submission))
 
 

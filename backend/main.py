@@ -8,6 +8,7 @@ import socket
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request
@@ -16,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 
 from backend import analytics, browser, chrome_bridge, documents, integrations, interview, profile_backup, public_portal, store, web_companion, workflow
+from backend import remote_worker
 
 TOKEN = os.environ.get("NEXAPLYX_API_TOKEN", "")
 configuration_lock = asyncio.Lock()
@@ -26,8 +28,9 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 @asynccontextmanager
 async def lifespan(app):
     store.initialize()
+    monitor = asyncio.create_task(remote_worker.monitor())
     yield
-    tasks = [*workflow.workers.values(), *workflow.assists.values()]
+    tasks = [monitor, *workflow.workers.values(), *workflow.assists.values()]
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
@@ -44,7 +47,7 @@ async def authenticate(request, call_next):
         request.method == "POST" and path == "/web/exchange")
     desktop = bool(TOKEN and hmac.compare_digest(supplied.encode(), f"Bearer {TOKEN}".encode()))
     native = path == "/api/chrome/message" and chrome_bridge.authorize_host(request)
-    desktop_only = path in {"/api/web/pair", "/api/chrome/pair", "/api/chrome/revoke", "/api/chrome/message"}
+    desktop_only = path in {"/api/web/pair", "/api/chrome/pair", "/api/chrome/revoke", "/api/chrome/message", "/api/remote/device"}
     if not (public or desktop or native or (not desktop_only and web_companion.authorized(request))):
         return JSONResponse({"detail": "Open the web app from the desktop to pair this browser."}, status_code=401)
     request.state.desktop = desktop
@@ -88,12 +91,26 @@ async def web_exchange(request: Request, pairing: PairingCode):
     return web_companion.exchange(request, pairing.code)
 
 
+class ApplicationFields(BaseModel):
+    city: str = Field(default="", max_length=160)
+    country: str = Field(default="", max_length=120)
+    current_company: str = Field(default="", max_length=180)
+    current_title: str = Field(default="", max_length=180)
+    school: str = Field(default="", max_length=240)
+    degree: str = Field(default="", max_length=180)
+    field_of_study: str = Field(default="", max_length=180)
+    linkedin: str = Field(default="", max_length=500)
+    github: str = Field(default="", max_length=500)
+    portfolio: str = Field(default="", max_length=500)
+
+
 class Candidate(BaseModel):
     id: int | None = Field(default=None, ge=1)
     name: str = Field(min_length=1, max_length=160)
     first_name: str | None = Field(default=None, max_length=160)
     last_name: str | None = Field(default=None, max_length=160)
     phone: str | None = Field(default=None, max_length=48)
+    application_fields: ApplicationFields | None = None
     email: str = Field(min_length=5, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     facts: list[str] = Field(min_length=1, max_length=150)
     preferences: str = Field(default="", max_length=4000)
@@ -103,6 +120,8 @@ class Candidate(BaseModel):
 class URLs(BaseModel):
     urls: list[str] = Field(min_length=1, max_length=20)
     auto_submit: bool = False
+    analysis_mode: Literal["gemini", "local"] = "gemini"
+    task_mode: Literal["research", "resume", "review", "autonomous"] | None = None
 
 
 class ModelChoice(BaseModel):
@@ -118,9 +137,25 @@ def health():
         gmail = False
     with store.connection() as db:
         tokens = db.execute("SELECT COALESCE(SUM(tokens),0) FROM usage").fetchone()[0]
-    return {"service": "NEXAPLYX AI", "model": store.setting("gemini_model"),
+    return {"service": "NEXAPLYX AI", "model": store.setting("gemini_model"), "remote_status": store.setting("remote_status"),
             "profile_verified": bool(candidate and candidate["verified"]),
             "gmail": gmail, "tokens": tokens, "test_portal": bool(browser.DEMO_URL)}
+
+
+class RemoteCode(BaseModel):
+    code: str = Field(min_length=100, max_length=3000)
+
+
+@app.post("/api/remote/device")
+async def pair_remote_device(payload: RemoteCode):
+    await remote_worker.pair(payload.code)
+    return {"paired": True}
+
+
+@app.delete("/api/remote/device")
+async def revoke_remote_device():
+    await remote_worker.disconnect()
+    return {"paired": False}
 
 
 @app.post("/api/gemini/connect")
@@ -295,16 +330,19 @@ def get_analytics():
 
 @app.post("/api/jobs")
 async def add_jobs(batch: URLs):
+    mode = batch.task_mode or ("autonomous" if batch.auto_submit else "review")
+    if batch.auto_submit and mode != "autonomous":
+        raise HTTPException(422, "Automatic submission requires Autonomous mode.")
     candidate = workflow.profile()
-    if not candidate or not candidate["verified"]:
+    if mode != "research" and (not candidate or not candidate["verified"]):
         raise HTTPException(409, "Save and verify a candidate profile before starting.")
-    if not store.setting("gemini_model"):
+    if batch.analysis_mode == "gemini" and not store.setting("gemini_model"):
         raise HTTPException(409, "Configure Gemini in Settings before starting.")
     urls = list(dict.fromkeys(browser.normalize(url.strip()) for url in batch.urls))
     with store.connection() as db:
         try:
-            ids = [db.execute("INSERT INTO jobs(url,profile_id,auto_submit) VALUES (?,?,?) RETURNING id",
-                              (url, candidate["id"], int(batch.auto_submit))).fetchone()[0]
+            ids = [db.execute("INSERT INTO jobs(url,profile_id,auto_submit,analysis_mode,task_mode) VALUES (?,?,?,?,?) RETURNING id",
+                              (url, candidate["id"] if mode != "research" else None, int(mode == "autonomous"), batch.analysis_mode, mode)).fetchone()[0]
                    for url in urls]
         except store.sqlite3.IntegrityError:
             raise HTTPException(409, "A selected URL already exists in the application tracker.") from None
@@ -330,6 +368,7 @@ def interview_prep(job_id: int):
 
 
 class ChromeMessage(BaseModel):
+    analysis_mode: Literal["gemini", "local"] = "gemini"
     version: int
     id: str = Field(pattern=rf"^{chrome_bridge.REQUEST_ID_PATTERN}$")
     action: str = Field(min_length=1, max_length=24)
@@ -381,7 +420,7 @@ async def chrome_message(request: Request, message: ChromeMessage):
         return {"profile_verified": service["profile_verified"], "gemini_configured": bool(service["model"]),
                 "fixture": service["test_portal"], "jobs": jobs}
     if message.action == "start":
-        return await add_jobs(URLs(urls=[message.url]))
+        return await add_jobs(URLs(urls=[message.url], analysis_mode=message.analysis_mode))
     if message.action in {"form-contact", "form-resume"}:
         selected = workflow.job(message.job_id)
         if selected["state"] not in {"manual", "review"} or not selected["profile_id"]:
@@ -440,6 +479,7 @@ async def stop_assist():
 
 class ScreeningAnswer(BaseModel):
     answer: str = Field(min_length=1, max_length=200)
+    question: str | None = Field(default=None, max_length=200)
     reusable: bool = False
 
 
@@ -470,15 +510,23 @@ async def answer_screening(job_id: int, response: ScreeningAnswer):
     answer = response.answer.strip()
     if not answer or any(not char.isprintable() for char in answer):
         raise HTTPException(422, "Enter a screening answer on a single line.")
-    return workflow.save_screening_answer(job_id, answer, response.reusable)
+    return workflow.save_screening_answer(job_id, answer, response.reusable, response.question)
 
 
 @app.post("/api/jobs/{job_id}/{action}")
 async def control(job_id: int, action: str):
     current = workflow.job(job_id)
-    if action in ("start", "submit"):
-        workflow.launch(job_id, submission=action == "submit")
-    elif action == "pause" and current["state"] in workflow.ACTIVE and job_id in workflow.workers:
+    if action in ("start", "submit", "prepare-local"):
+        workflow.launch(job_id, submission=action == "submit", local=action == "prepare-local")
+    elif action == "prepare-review" and current["state"] in ("researched", "prepared"):
+        candidate = workflow.profile(current["profile_id"])
+        if not candidate or not candidate["verified"]:
+            raise HTTPException(409, "Verify your candidate profile before preparing an application.")
+        workflow.update(job_id, "queued", "Preparing this posting for review.", profile_id=candidate["id"],
+                        task_mode="review", auto_submit=0)
+        if not workflow.workers:
+            workflow.launch(job_id)
+    elif action == "pause" and (current["state"] in workflow.ACTIVE or job_id in workflow.answer_waiters) and job_id in workflow.workers:
         task = workflow.workers[job_id]
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
@@ -487,7 +535,7 @@ async def control(job_id: int, action: str):
             workflow.workers.pop(job_id)
             state = "uncertain" if current["state"] == "submitting" else "paused"
             workflow.update(job_id, state, "Run interrupted before it could complete.")
-    elif action == "skip" and current["state"] in ("queued", "paused", "failed", "needs_answer", "review", "manual"):
+    elif action == "skip" and job_id not in workflow.workers and current["state"] in ("queued", "paused", "failed", "needs_answer", "review", "manual"):
         workflow.update(job_id, "skipped", "Application skipped.")
         workflow.launch_next()
     else:

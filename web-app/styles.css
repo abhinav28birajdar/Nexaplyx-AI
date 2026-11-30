@@ -133,6 +133,11 @@ button:disabled { opacity: .58; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; }
 .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr) minmax(0, 1.15fr); align-items: start; gap: 14px; padding-bottom: 40px; }
 .panel { min-width: 0; padding: 20px; border: 1px solid var(--border); background: var(--surface); border-radius: 14px; }
+#account { margin-bottom: 18px; scroll-margin-top: 18px; }
+#account summary { cursor: pointer; font-weight: 650; }
+#account form { max-width: 580px; }
+#account section { margin-top: 24px; border-top: 1px solid var(--border); }
+#account [role="status"] { color: var(--accent-text); }
 .muted { color: var(--muted); }
 .jobs { padding: 0; margin: 0; list-style: none; display: grid; gap: 8px; }
 .job { display: grid; justify-content: start; text-align: left; gap: 4px; width: 100%; overflow-wrap: anywhere; }
@@ -166,7 +171,7 @@ button:disabled { opacity: .58; cursor: default; }
 }
 @media print {
   :root, body { color-scheme: light; background: white; color: black; }
-  .shell > :not(.resume) { display: none; }
+  .shell > :not(main), .shell > main > :not(.resume) { display: none; }
   .resume { display: block; }
   .resume p { white-space: pre-wrap; }
 }

@@ -11,7 +11,8 @@ import pytest
 from playwright.sync_api import sync_playwright
 from lxml import html
 
-from backend import browser, chrome_bridge, public_portal
+from backend import browser, chrome_bridge, integrations, public_portal, remote_worker, store
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from backend.tests.test_workflow import api, configure, wait_for
 
 
@@ -40,14 +41,21 @@ def employer(monkeypatch):
                 return self.reply("User-agent: *\nAllow: /\n")
             if self.path != "/jobs/42":
                 return self.reply("", 404)
-            self.reply(f"""<main><h1>Software Engineer</h1><p>{DESCRIPTION}</p>
-              <form action="/applications" method="post" enctype="multipart/form-data">
+            self.reply(f"""<main><h1>Software Engineer</h1><p>{DESCRIPTION}</p><h2>Application</h2>
+              <form action="{"/draft" if config.get("steps") else "/applications"}" method="post" enctype="multipart/form-data">
               <label>Full name<input name="name" required></label>
               <label>Email address<input type="email" name="email" required></label>
               <label>Resume PDF<input type="file" name="resume" required></label>{config["extra"]}
-              <button type="submit">Submit application</button></form></main>""")
+              <button type="submit">{"Next step" if config.get("steps") else "Submit application"}</button></form></main>""")
 
         def do_POST(self):
+            if self.path == "/draft" and config.get("steps"):
+                config.setdefault("drafts", []).append(self.rfile.read(int(self.headers["Content-Length"])))
+                return self.reply("""<main><h1>Application step 2 of 2</h1><form method="post" action="/applications">
+                    <input type="hidden" name="draft_id" value="draft-42">
+                    <label>Current employer<input name="company" required></label>
+                    <label>Notice period in days<input type="number" name="notice" min="0" required></label>
+                    <button>Submit application</button></form></main>""")
             assert self.path == "/applications"
             records.append(self.rfile.read(int(self.headers["Content-Length"])))
             if config.get("disconnect"):
@@ -124,11 +132,78 @@ def test_lost_response_and_alias_cannot_repeat_submission(api, monkeypatch, empl
     assert len(records) == 1
 
 
+def test_multistep_with_real_documents_no_model_and_question_resume(api, monkeypatch, employer):
+    records, config = employer
+    config["steps"] = True
+    candidate = {"name":"Test Candidate", "email":"test@example.test", "facts":["Build Python services."],
+                 "verified":True, "application_fields":{"current_company":"Example Corp"}}
+    api.put("/api/profile", json=candidate).raise_for_status()
+    job = api.post("/api/jobs", json={"urls":[JOB], "analysis_mode":"local", "auto_submit":True}).raise_for_status().json()["id"]
+    pending = wait_for(api, job, "needs_answer")
+    assert pending["screening"]["question"] == "notice period in days"
+    assert len(config["drafts"]) == 1 and b"%PDF-" in config["drafts"][0] and not records
+    assert api.post(f"/api/jobs/{job}/answer", json={"answer":"14","question":"a different question"}).status_code == 409
+    api.post(f"/api/jobs/{job}/answer", json={"answer":"14","question":"notice period in days","reusable":True}).raise_for_status()
+    result = wait_for(api, job, "applied")
+    assert result["confirmation"] == "EMP-4242" and result["analysis_mode"] == "local"
+    assert len(config["drafts"]) == len(records) == 1
+    assert b"notice=14" in records[0] and b"company=Example+Corp" in records[0]
+
+
 def test_direct_application_identifies_role_without_inventing_requirements():
     tree = html.fromstring('<main><h1>Apply for Software Engineer</h1><form><input type="email" '
                            'value="private@example.org"></form></main>', base_url=JOB)
     posting = public_portal.posting_text(tree)
     assert "Software Engineer" in posting and "no job requirements" in posting and "private@" not in posting
+
+
+@pytest.mark.parametrize(("mode","state"), [("research","researched"), ("resume","prepared")])
+def test_prepare_then_review_without_sending(api, employer, mode, state):
+    candidate = {"name":"QA Candidate", "email":"qa@example.test", "facts":["Build services"], "verified":True}
+    if mode == "resume":
+        api.put("/api/profile", json=candidate).raise_for_status()
+    job = api.post("/api/jobs", json={"urls":[JOB], "task_mode":mode, "analysis_mode":"local"}).raise_for_status().json()["id"]
+    result = wait_for(api, job, state)
+    assert bool(result["document"]) == (mode == "resume")
+    if mode == "research":
+        assert result["profile_id"] is None
+        api.put("/api/profile", json=candidate).raise_for_status()
+    api.post(f"/api/jobs/{job}/prepare-review").raise_for_status()
+    assert wait_for(api, job, "review")["auto_submit"] == 0
+    assert not employer[0]
+
+
+def test_remote_worker_pair_receive_deduplicate_and_review(api, monkeypatch, employer):
+    candidate = {"name":"QA Worker", "email":"qa@example.test", "facts":["Build services"], "verified":True}
+    api.put("/api/profile", json=candidate).raise_for_status()
+    device, task = str(uuid4()), str(uuid4())
+    key = AESGCM.generate_key(bit_length=256)
+    config = {"v":1, "url":"https://" + "a"*20 + ".supabase.co", "key":"sb_publishable_" + "a"*24,
+              "device":device, "secret":"a"*64, "aes":base64.b64encode(key).decode()}
+    code = base64.b64encode(json.dumps(config).encode()).decode()
+    iv = bytes(range(12))
+    payload = json.dumps({"url":JOB, "analysis_mode":"local"}).encode()
+    encrypted = AESGCM(key).encrypt(iv, payload, f"NXR1/{device}/{task}".encode())
+    command = {"task_id":task, "envelope":base64.b64encode(iv+encrypted).decode()}
+    reports = []
+    async def exchange(credentials, task_id=None, state=None):
+        assert credentials["secret"] == config["secret"]
+        if task_id:
+            reports.append((task_id,state))
+            return []
+        return [command]
+    monkeypatch.setattr(remote_worker, "rpc", exchange)
+    monkeypatch.setattr(integrations, "remove_secret", lambda name: None)
+    api.post("/api/remote/device", json={"code":code}).raise_for_status()
+    saved = json.loads(integrations.secret("remote-worker"))
+    api.portal.call(remote_worker.cycle, saved)
+    jobs = api.get("/api/jobs").json()
+    assert len(jobs) == 1
+    assert wait_for(api, jobs[0]["id"], "review")["auto_submit"] == 0
+    api.portal.call(remote_worker.cycle, saved)
+    assert (task, "review") in reports and len(api.get("/api/jobs").json()) == 1 and not employer[0]
+    api.delete("/api/remote/device").raise_for_status()
+    assert not store.setting("remote_device")
 
 
 def test_paired_chrome_scopes_contacts_and_document_to_job(api, monkeypatch, employer):

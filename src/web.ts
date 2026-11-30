@@ -105,7 +105,7 @@ export async function localWebAction(action: string, payload?: unknown): Promise
   if (action === 'job') return (await webRequest(route)).json()
   if (action === 'interview') return (await webRequest(route + '/interview')).json()
   if (action === 'outcome') return (await webRequest(route + '/outcome', 'PUT', JSON.stringify(payload))).json()
-  if (['answer', 'assist', 'start', 'submit', 'pause', 'skip'].includes(action)) {
+  if (['answer', 'assist', 'start', 'prepare-local', 'prepare-review', 'submit', 'pause', 'skip'].includes(action)) {
     return (await webRequest(route + '/' + action, 'POST', JSON.stringify(payload))).json()
   }
   const files = {

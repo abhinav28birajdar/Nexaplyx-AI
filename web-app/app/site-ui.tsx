@@ -39,6 +39,7 @@ export function Header() {
         <summary>Product</summary>
         <div className="product-links" onClick={() => { if (product.current) product.current.open = false }}>
           <a href="#workspace">Job tracker</a>
+          {process.env.NEXT_PUBLIC_SUPABASE_URL && <a href="#account">Account and workers</a>}
           <a href="#candidate-profile">Candidate profile</a>
           <a href="#platforms">Desktop and Chrome</a>
         </div>
@@ -126,8 +127,8 @@ export function Introduction() {
 }
 
 const platforms = [
-  { title: 'Web workspace', description: 'Import public postings, track application statuses, and print a resume. Your profile and tracker are saved in this browser.', href: '#workspace', action: 'Open workspace' },
-  { title: 'Windows desktop', description: 'Prepare a resume and cover letter from verified facts. Authorize the agent to submit supported single-page forms, or finish an interactive application in your browser.', setup: 'Run the Windows installer, then verify your profile and connect Gemini in Settings.' },
+  { title: 'Web workspace', description: 'Import postings, track applications and print a resume. Sign in to sync an encrypted workspace or send a posting to your paired computer.', href: '#workspace', action: 'Open workspace' },
+  { title: 'Windows desktop', description: 'Research a role and prepare PDFs from verified facts. Review each application or authorize submission on supported forms.', setup: 'Install the Windows app and verify your profile. Choose on-device preparation or configure Gemini in Settings.' },
   { title: 'Chrome extension', description: 'Open a tracked job in the Windows agent, fill verified contact fields on matching application forms, and follow the result.', setup: 'Load the unpacked extension in Chrome, then pair it with a code from desktop Settings.' },
 ]
 

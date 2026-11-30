@@ -1,4 +1,5 @@
 import json
+import re
 
 import keyring
 from google import genai
@@ -23,6 +24,20 @@ class Analysis(BaseModel):
     relevant_fact_ids: list[int]
     required_qualifications: list[str] = Field(default_factory=list)
     preferred_qualifications: list[str] = Field(default_factory=list)
+
+
+def prepare_locally(posting, facts):
+    """Prepare source-based documents without a model or inferred qualifications."""
+    lines = [line.strip() for line in posting.splitlines() if line.strip()]
+    if not lines:
+        raise IntegrationError("The posting has no readable text.")
+    words = set(re.findall(r"[\w+#.-]{3,}", posting.casefold()))
+    words.difference_update({"the", "your", "you", "for", "from", "that", "with", "and", "are", "will", "our", "job", "work"})
+    scores = [(len(words.intersection(re.findall(r"[\w+#.-]{3,}", fact.casefold()))), i) for i, fact in enumerate(facts)]
+    ranked = [i for score, i in sorted(scores, key=lambda item: -item[0]) if score]
+    employer = next((line.removeprefix("Employer board: ") for line in lines[1:3] if line.startswith("Employer board: ")), "")
+    return Analysis(company=employer, title=lines[0].removeprefix("Job title: ")[:200],
+                    location="", summary=" ".join(lines[1:])[:650], required_skills=[], relevant_fact_ids=ranked)
 
 
 def secret(name):
@@ -62,7 +77,9 @@ def error_message(error):
     if isinstance(error, errors.APIError):
         if error.code == 429:
             return "Gemini quota or rate limit reached. Resume when quota is available."
-        if error.code in (400, 401, 403):
+        if error.code == 401:
+            return "Google rejected the saved Gemini credential. Replace it in Settings, or retry with local preparation."
+        if error.code in (400, 403):
             return "Gemini rejected the key, model, or request. Check Settings."
     return "Gemini request failed. Check the network and selected model."
 

@@ -47,7 +47,7 @@ def resume(job_id, profile, fact_ids):
 def cover_letter(job_id, profile, analysis):
     path = store.ROOT / "cover-letters" / f"cover-letter-{job_id}.pdf"
     styles = getSampleStyleSheet()
-    heading = f"{analysis.title[:160]} at {analysis.company[:160]}"
+    heading = analysis.title[:160] + (f" at {analysis.company[:160]}" if analysis.company else "")
     story = [
         Paragraph(escape(profile["name"]), styles["Title"]),
         Paragraph(escape(profile["email"]), styles["Normal"]),

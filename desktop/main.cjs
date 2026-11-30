@@ -59,6 +59,7 @@ const allowed = {
   analytics: ['GET', '/api/analytics'],
   jobs: ['GET', '/api/jobs'], enqueue: ['POST', '/api/jobs'],
   connectGemini: ['POST', '/api/gemini/connect'], models: ['GET', '/api/gemini/models'],
+  pairWorker: ['POST', '/api/remote/device'], disconnectWorker: ['DELETE', '/api/remote/device'],
   model: ['PUT', '/api/gemini/model'], disconnectGemini: ['DELETE', '/api/gemini'],
   gmailMessages: ['GET', '/api/gmail/messages'], disconnectGmail: ['DELETE', '/api/gmail'],
 }
@@ -146,7 +147,7 @@ ipcMain.handle('nexaplyx:request', async (event, action, payload) => {
     if (action === 'interview') return { data: await request('GET', route + '/interview') }
     if (action === 'outcome') return { data: await request('PUT', route + '/outcome', { stage: payload.stage }) }
     if (action === 'assist') return { data: await request('POST', route + '/assist', { first_name: payload.first_name, last_name: payload.last_name, attach_resume: payload.attach_resume }) }
-    if (action === 'answer') return { data: await request('POST', route + '/answer', { answer: payload.answer, reusable: payload.reusable }) }
+    if (action === 'answer') return { data: await request('POST', route + '/answer', { question: payload.question, answer: payload.answer, reusable: payload.reusable }) }
     if (action === 'notify') {
       const job = await request('GET', route)
       const states = { applied: 'Application confirmed', review: 'Application ready for approval', needs_answer: 'Screening answer needed', manual: 'Application ready in NEXAPLYX AI', failed: 'Application needs attention', uncertain: 'Verify the submission result' }
@@ -156,7 +157,7 @@ ipcMain.handle('nexaplyx:request', async (event, action, payload) => {
       return { data: null }
     }
     if (action === 'job') return { data: await request('GET', route) }
-    if (['start', 'submit', 'pause', 'skip'].includes(action)) return { data: await request('POST', route + '/' + action) }
+    if (['start', 'prepare-local', 'prepare-review', 'submit', 'pause', 'skip'].includes(action)) return { data: await request('POST', route + '/' + action) }
     const fileKinds = { openDocument: 'document', openCoverLetter: 'cover_letter', openEvidence: 'evidence' }
     if (Object.hasOwn(fileKinds, action)) {
       const result = await request('GET', route + '/file/' + fileKinds[action])

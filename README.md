@@ -24,7 +24,7 @@ AI-powered job application preparation, resume generation and tracking for Windo
 - **Web Companion** — Access the local workspace in Chrome, with a separate standalone web app for browser-based tracking.
 - **Local-First Storage** — Store desktop profiles, resumes and application data locally.
 
-Automatic submission supports single-page, same-origin HTML applications with recognized contact and PDF fields. Account registration and activation have end-to-end coverage on the local recruitment fixture. Check the [portal compatibility matrix](docs/portal-compatibility.md) for live and controlled test results.
+Automatic submission supports up to ten same-origin native HTML steps with recognized fields, requested PDFs and an explicit final receipt. The desktop can pause for supported screening questions and remember an answer when you choose. Account registration and activation have end-to-end coverage on the local recruitment fixture. See the [portal compatibility matrix](docs/portal-compatibility.md).
 
 ## 🛠 Tech Stack
 
@@ -42,7 +42,7 @@ Automatic submission supports single-page, same-origin HTML applications with re
 ## ⚙️ Getting Started
 
 1. Install `release/NexaplyxAI-Setup.exe` when available (development builds are unsigned).
-2. Configure your Gemini API key and select a model in Settings.
+2. Select on-device preparation or configure a Gemini API key and model in Settings.
 3. Import or create and verify your candidate profile.
 4. Paste public HTTPS job URLs into the dashboard. Leave the submission box clear to review first. Select it to authorize submission on supported forms for this batch.
 5. Start the agent. Open the application record to review the documents, receipt, or reason the employer needs you to continue in your browser.
@@ -83,7 +83,13 @@ Run `python scripts/smoke_web.py` after building the frontend to verify the Chro
 
 ## ☁️ Web Deployment
 
-Deploy the repository to **Vercel** using `web-app` as the root directory and the **Next.js** framework preset. No environment variables are required for the hosted app.
+Deploy the repository to **Vercel** using `web-app` as the root directory and the **Next.js** framework preset. Browser-local tracking works without cloud configuration.
+
+For account sync, apply the migrations in `supabase/migrations` in order. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in Vercel and rebuild. Set your production site URL and allowed redirects in Supabase Auth. Configure an SMTP provider for public email registration.
+
+In **Account and encrypted sync**, sign in using an email, password and a separate sync passphrase. Use the same passphrase on another browser to unlock the profile and tracker. Changes made during a network interruption are encrypted on the device and replayed on reconnect. Conflicting revisions require a choice.
+
+To queue work from the web, generate a pairing code for a named computer and paste it under **Settings → Web worker** on the Windows app. After pairing, choose the computer and send a posting for review. The desktop uses the local verified profile it had at pairing. Keep the app running to process jobs. Disconnect locally or revoke the named computer from the web.
 
 ```bash
 npm --prefix web-app ci

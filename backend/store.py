@@ -31,6 +31,15 @@ CREATE TABLE IF NOT EXISTS screening_answers (
 CREATE TABLE IF NOT EXISTS application_outcomes (
  job_id INTEGER PRIMARY KEY REFERENCES jobs(id), stage TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS form_answers (
+ job_id INTEGER NOT NULL REFERENCES jobs(id), question TEXT NOT NULL, scope TEXT NOT NULL,
+ answer TEXT, reusable INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(job_id, question)
+);
+CREATE TABLE IF NOT EXISTS remote_jobs (
+ device TEXT NOT NULL, task TEXT NOT NULL, job_id INTEGER NOT NULL UNIQUE REFERENCES jobs(id),
+ reported TEXT, PRIMARY KEY(device,task)
+);
 """
 
 
@@ -59,7 +68,19 @@ def initialize():
             db.execute("ALTER TABLE jobs ADD COLUMN cover_letter TEXT")
         if not any(column["name"] == "auto_submit" for column in db.execute("PRAGMA table_info(jobs)")):
             db.execute("ALTER TABLE jobs ADD COLUMN auto_submit INTEGER NOT NULL DEFAULT 0")
-        db.execute("PRAGMA user_version = 5")
+        if not any(column["name"] == "analysis_mode" for column in db.execute("PRAGMA table_info(jobs)")):
+            db.execute("ALTER TABLE jobs ADD COLUMN analysis_mode TEXT NOT NULL DEFAULT 'gemini'")
+        if not any(column["name"] == "task_mode" for column in db.execute("PRAGMA table_info(jobs)")):
+            db.execute("ALTER TABLE jobs ADD COLUMN task_mode TEXT NOT NULL DEFAULT 'review'")
+            db.execute("UPDATE jobs SET task_mode='autonomous' WHERE auto_submit=1")
+        db.execute("PRAGMA user_version = 6")
+        pending = db.execute("""SELECT j.id, MAX(a.sent) AS sent FROM jobs j JOIN form_answers a ON a.job_id=j.id
+                                WHERE j.state='needs_answer' AND a.answer IS NULL GROUP BY j.id""").fetchall()
+        for item in pending:
+            state = "uncertain" if item["sent"] else "review"
+            message = "Check the employer's draft after restart." if item["sent"] else "Review the form again after restart."
+            db.execute("UPDATE jobs SET state=?,error=? WHERE id=?", (state, message, item["id"]))
+            db.execute("INSERT INTO events(job_id,message) VALUES (?,?)", (item["id"], message))
         interrupted = db.execute("SELECT id,state FROM jobs WHERE state IN ('running','submitting')").fetchall()
         for job in interrupted:
             state = "uncertain" if job["state"] == "submitting" else "paused"

@@ -53,6 +53,7 @@ async function process(message) {
   }
   const response = await native(message.action, {
     session: session ?? '',
+    analysis_mode: message.analysis_mode === 'local' ? 'local' : 'gemini',
     code: typeof message.code === 'string' ? message.code.trim().slice(0, 64) : '',
     url: typeof message.url === 'string' ? message.url.trim().slice(0, 3000) : '',
     job_id: Number.isSafeInteger(message.job_id) ? message.job_id : 0,

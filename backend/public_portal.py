@@ -90,6 +90,16 @@ def check_access(url):
         raise PortalError("This employer requests browser-only access for this page.")
 
 
+def parse_page(url, headers, body):
+    if "text/html" not in headers.get("Content-Type", "").lower() or not body.strip():
+        raise PortalError("The employer did not return an HTML application page.")
+    try:
+        charset = re.search(r"charset=([\w-]+)", headers.get("Content-Type", ""), re.I)
+        return html.fromstring(body, parser=html.HTMLParser(encoding=charset.group(1) if charset else "utf-8"), base_url=url)
+    except (etree.ParserError, ValueError, LookupError):
+        raise PortalError("The employer did not return a readable HTML page.") from None
+
+
 def read_page(url):
     for _ in range(4):
         check_access(url)
@@ -102,13 +112,7 @@ def read_page(url):
             continue
         if status != 200 or "text/html" not in headers.get("Content-Type", "").lower() or not body.strip():
             raise PortalError("Open the employer page to check availability or complete its access check.")
-        try:
-            charset = re.search(r"charset=([\w-]+)", headers.get("Content-Type", ""), re.I)
-            encoding = charset.group(1) if charset else "utf-8"
-            tree = html.fromstring(body, parser=html.HTMLParser(encoding=encoding), base_url=url)
-        except (etree.ParserError, ValueError, LookupError):
-            raise PortalError("The employer did not return a readable HTML page.") from None
-        return url, headers, tree
+        return url, headers, parse_page(url, headers, body)
     raise PortalError("Paste the final URL after the employer's redirects.")
 
 

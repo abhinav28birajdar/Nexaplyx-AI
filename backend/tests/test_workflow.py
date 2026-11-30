@@ -261,7 +261,7 @@ def test_checkpoint_recovery_and_schema(api):
     store.initialize()
     assert [item["state"] for item in api.get("/api/jobs").json()] == ["uncertain", "paused"]
     with store.connection() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 6
         assert db.execute("SELECT cover_letter FROM jobs").fetchone()["cover_letter"] is None
 
 

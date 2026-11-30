@@ -6,10 +6,13 @@ import { outcomeLabels, type ApplicationOutcome } from './applicationOutcomes'
 import { InterviewPrep, type InterviewPlan } from './InterviewPrep'
 import { localWebAction } from './web'
 
-type Health = { model: string | null; gmail: boolean; profile_verified: boolean; tokens: number; test_portal: boolean }
-type Candidate = { id: number | null; name: string; first_name?: string; last_name?: string; phone?: string; email: string; facts: string[]; preferences: string; verified: boolean }
+type Health = { model: string | null; gmail: boolean; profile_verified: boolean; tokens: number; test_portal: boolean; remote_status?: string }
+const applicationFields = { city: 'City', country: 'Country of residence', current_company: 'Current employer', current_title: 'Current job title', school: 'School or university', degree: 'Degree', field_of_study: 'Field of study', linkedin: 'LinkedIn URL', github: 'GitHub URL', portfolio: 'Portfolio URL' }
+type Candidate = { id: number | null; name: string; first_name?: string; last_name?: string; phone?: string; email: string; facts: string[]; preferences: string; verified: boolean; application_fields?: Partial<Record<keyof typeof applicationFields, string>> }
 type Job = { id: number; url: string; state: string; created: string; confirmation: string | null; document: string | null; error: string | null; outcome: ApplicationOutcome | null }
 type Detail = Job & {
+  analysis_mode: 'gemini' | 'local'
+  test_portal: boolean
   greenhouse: boolean
   analysis: {
     company: string; title: string; location: string; summary: string; required_skills: string[]
@@ -53,6 +56,7 @@ const labels: Record<string, string> = {
   queued: 'Queued', running: 'Preparing', paused: 'Paused', failed: 'Needs attention', review: 'Awaiting approval',
   manual: 'Ready for manual application', submitting: 'Submitting', uncertain: 'Submission uncertain',
   applied: 'Applied', skipped: 'Skipped', needs_answer: 'Screening answer needed',
+  researched: 'Research ready', prepared: 'Documents ready',
 }
 const status = (job: Job) => labels[job.state] || job.state
 const canPrepareInterview = (job: Job) => Boolean(job.outcome || (job.state === 'applied' && job.confirmation))
@@ -70,7 +74,8 @@ function App() {
   const [selected, setSelected] = useState<number | null>(null)
   const [detail, setDetail] = useState<Detail | null>(null)
   const [urls, setUrls] = useState('')
-  const [autoSubmit, setAutoSubmit] = useState(false)
+  const [taskMode, setTaskMode] = useState('review')
+  const [analysisMode, setAnalysisMode] = useState('local')
   const [profile, setProfile] = useState<Candidate>(blank)
   const [facts, setFacts] = useState('')
   const [models, setModels] = useState<string[]>([])
@@ -173,7 +178,7 @@ function App() {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     void run(async () => {
-      await api('answer', { id, answer: data.get('answer'), reusable: data.has('reusable') })
+      await api('answer', { id, question: detail?.screening?.question, answer: data.get('answer'), reusable: data.has('reusable') })
       setDetail(await api<Detail>('job', { id }))
     })
   }
@@ -191,9 +196,9 @@ function App() {
   const start = (event: FormEvent) => {
     event.preventDefault()
     void run(async () => {
-      const started = await api<{ id: number }>('enqueue', { urls: urls.split('\n').filter(line => line.trim()), auto_submit: autoSubmit })
+      const started = await api<{ id: number }>('enqueue', { urls: urls.split('\n').filter(line => line.trim()), task_mode: taskMode, analysis_mode: analysisMode })
       setUrls('')
-      setAutoSubmit(false)
+      setTaskMode('review')
       inspect(started.id)
     })
   }
@@ -301,10 +306,17 @@ function App() {
           <form className="start-card" onSubmit={start}>
             <div className="section-heading"><div><span className="kicker">Application preparation</span><h2>You Paste. AI Applies.</h2></div><Globe2 size={29} /></div>
             <label htmlFor="urls">Job URLs</label>
-            <div className="start-row"><textarea id="urls" rows={2} required value={urls} onChange={event => { setUrls(event.target.value); setAutoSubmit(false) }} placeholder="https://careers.example.com/jobs/123" />
+            <div className="start-row"><textarea id="urls" rows={2} required value={urls} onChange={event => { setUrls(event.target.value); if (taskMode === 'autonomous') setTaskMode('review') }} placeholder="https://careers.example.com/jobs/123" />
               <button className="primary" disabled={busy || !health}>Start Agent</button></div>
             <p className="muted">{health?.test_portal ? 'Local recruitment test mode is enabled.' : 'Paste one public HTTPS job link per line.'}</p>
-            <label className="check"><input type="checkbox" checked={autoSubmit} onChange={event => setAutoSubmit(event.target.checked)} /> Submit supported forms for these links using my verified name, email, phone if requested, and requested application PDFs.</label>
+            <label>Analysis method<select value={analysisMode} onChange={event => { setAnalysisMode(event.target.value); if (taskMode === 'autonomous') setTaskMode('review') }}>
+              <option value="gemini">Gemini job analysis</option><option value="local">On-device · use posting text and verified facts</option>
+            </select></label>
+            <label>Application mode<select value={taskMode} onChange={event => setTaskMode(event.target.value)}>
+              <option value="research">Research · read posting only</option><option value="resume">Resume · prepare documents</option>
+              <option value="review">Review · approve before sending</option><option value="autonomous">Autonomous · send supported forms</option>
+            </select></label>
+            {taskMode === 'autonomous' && <p>Starting this run authorizes sending your verified fields and requested PDFs to the listed employers.</p>}
           </form>
           <section className="metrics" aria-label="Application totals">
             {[[jobs.length, 'Tracked applications'], [complete, 'Verified submissions'], [attention, 'Need attention'], [health?.tokens ?? 0, 'Gemini tokens']].map(([value, label]) =>
@@ -333,6 +345,12 @@ function App() {
             <label>Phone number<input type="tel" maxLength={48} value={profile.phone ?? ''} onChange={e => edit({ phone: e.target.value })} /></label></div>
           <label>Experience, education, skills and projects <small>One verified fact per line</small>
             <textarea required rows={10} value={facts} onChange={e => { setFacts(e.target.value); edit({}) }} /></label>
+          <details><summary>Location, experience, education and links</summary>
+            <div className="fields">{(Object.keys(applicationFields) as (keyof typeof applicationFields)[]).map(key =>
+              <label key={key}>{applicationFields[key]}<input value={profile.application_fields?.[key] ?? ''}
+                type={['linkedin', 'github', 'portfolio'].includes(key) ? 'url' : 'text'}
+                onChange={e => edit({ application_fields: { ...profile.application_fields, [key]: e.target.value } })} /></label>)}</div>
+          </details>
           <label>Job preferences<textarea rows={3} value={profile.preferences} onChange={e => edit({ preferences: e.target.value })} /></label>
           <label className="check"><input type="checkbox" checked={profile.verified} onChange={e => edit({ verified: e.target.checked })} /> I verified the information above.</label>
           <div className="actions">
@@ -343,7 +361,7 @@ function App() {
         </form>}
         {page === 'Live Agent' && (detail ? <div className="workspace">
           <section className="panel"><span className="pill">{status(detail)}</span><h2>{detail.analysis?.title || 'Application'}</h2>
-            {detail.analysis && <><p>{detail.analysis.company} · {detail.analysis.location}</p><p className="muted">{detail.analysis.summary}</p>
+            {detail.analysis && <><p>{[detail.analysis.company, detail.analysis.location].filter(Boolean).join(' · ')}</p>{detail.analysis_mode === 'local' && <p>Prepared on this device from the posting and verified facts.</p>}<p className="muted">{detail.analysis.summary}</p>
             <h3>Required skills</h3>
             {detail.analysis.skill_coverage ? <>
               <p><strong>{detail.analysis.skill_coverage.percent}% estimated skill coverage</strong> · {detail.analysis.skill_coverage.covered} of {detail.analysis.skill_coverage.total} skills mentioned in your verified profile</p>
@@ -368,7 +386,7 @@ function App() {
             </label>}
             {detail.screening && detail.state === 'needs_answer' && <form key={detail.id} onSubmit={event => answerScreening(event, detail.id)}>
               <label>{detail.screening.question}<input name="answer" required maxLength={200} /></label>
-              <label className="check"><input type="checkbox" name="reusable" /> Reuse for this question on the test portal with this profile version</label>
+              <label className="check"><input type="checkbox" name="reusable" /> Reuse this answer for the same question and employer path with this verified profile</label>
               <button className="primary" disabled={busy}>Save answer</button>
             </form>}
             {detail.screening?.answer && <p>{detail.screening.question} <strong>{detail.screening.answer}</strong></p>}
@@ -380,9 +398,11 @@ function App() {
               {detail.state === 'manual' && detail.greenhouse && <button className="primary" disabled={busy} onClick={() => { setAttachResume(false); setAssist(true) }}>Fill contact details in Edge</button>}
               {detail.url.startsWith('https://') && <button onClick={() => act('openPosting', detail.id)}>Open employer posting</button>}
               {detail.state === 'review' && <button className="primary" onClick={() => setApproval(true)}>Review approval</button>}
-              {['running', 'submitting'].includes(detail.state) && <button disabled={busy} onClick={() => act('pause', detail.id)}>Stop run</button>}
+              {(['running', 'submitting'].includes(detail.state) || (detail.state === 'needs_answer' && !detail.test_portal)) && <button disabled={busy} onClick={() => act('pause', detail.id)}>Stop run</button>}
               {['queued', 'paused', 'failed'].includes(detail.state) && <button disabled={busy} onClick={() => act('start', detail.id)}>{detail.state === 'queued' ? 'Start' : 'Resume preparation'}</button>}
-              {['queued', 'paused', 'failed', 'needs_answer', 'review', 'manual'].includes(detail.state) && <button disabled={busy} onClick={() => act('skip', detail.id)}>Skip</button>}
+              {detail.state === 'failed' && detail.analysis_mode === 'gemini' && <button disabled={busy} onClick={() => act('prepare-local', detail.id)}>Retry with on-device preparation</button>}
+              {['researched', 'prepared'].includes(detail.state) && <button disabled={busy} onClick={() => act('prepare-review', detail.id)}>Prepare for review</button>}
+              {(['queued', 'paused', 'failed', 'review', 'manual'].includes(detail.state) || (detail.test_portal && detail.state === 'needs_answer')) && <button disabled={busy} onClick={() => act('skip', detail.id)}>Skip</button>}
             </div>
           </section>
           <section className="panel browser"><div className="address"><Globe2 size={15} />{detail.frame?.url || detail.url}</div>
@@ -397,6 +417,20 @@ function App() {
         {page === 'Resume Studio' && <section className="panel"><div className="section-heading"><h2>Generated resumes</h2><button onClick={importResume} disabled={busy}>Import resume</button></div>
           {jobRows(jobs.filter(job => job.document), 'Tailored resumes appear here after a job is analyzed.')}</section>}
         {page === 'Settings' && <div className="columns settings">
+          {window.nexaplyx && <section className="panel"><h2>Web worker</h2>
+            <p>Jobs sent from your account use the verified profile on this computer and stop for review. Keep the desktop app open to receive requests.</p>
+            <p role="status">{health?.remote_status || 'Unpaired'}</p>
+            <form onSubmit={event => {
+              event.preventDefault()
+              const form = event.currentTarget
+              const code = String(new FormData(form).get('code') || '').trim()
+              void run(async () => { await api('pairWorker', { code }); form.reset(); setNotice('Web worker paired.') })
+            }}><label>Pairing code from your web workspace<input type="password" name="code" autoComplete="off" required maxLength={3000}/></label>
+            <button disabled={busy || !health?.profile_verified}>Pair this computer</button></form>
+            {['Paired','Connected','Waiting to reconnect'].includes(health?.remote_status || '') && <button disabled={busy} onClick={() => void run(async () => {
+              await api('disconnectWorker'); setNotice('Worker disconnected.')
+            })}>Disconnect worker</button>}
+          </section>}
           <section className="panel"><h2>Gemini API</h2><p>Enter your key in the desktop credential dialog. The app stores it in Windows Credential Manager.</p>
             <div className="actions"><button className="primary" disabled={busy} onClick={() => void run(async () => {
               const result = await api<{ cancelled?: boolean; models: string[] }>('connectGemini')
@@ -421,7 +455,7 @@ function App() {
             })}>Revoke Chrome sessions</button></div>
           </section>}
           <section className="panel"><h2>Appearance and privacy</h2><label>Theme<select value={theme} onChange={e => setTheme(e.target.value as Theme)}><option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option></select></label>
-            <p>Gemini processes posting text and verified candidate facts. The app uses your Google API project and its billing settings.</p>
+            <p>Gemini receives the public posting text. Your computer matches verified profile facts locally. Gemini uses your Google API project and billing settings.</p>
             <button onClick={() => void toggleAlerts()}>{alerts ? 'Disable application alerts' : 'Enable application alerts'}</button>
             <p>Use <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F12</kbd> to stop an active run.</p></section>
         </div>}
@@ -457,7 +491,7 @@ function App() {
         <label className="check"><input type="checkbox" checked={attachResume} onChange={event => setAttachResume(event.target.checked)} /> Attach the generated resume PDF to this application</label>
         <div className="actions"><button type="button" onClick={closeDialog}>Cancel</button><button className="primary" disabled={!firstName.trim() || !lastName.trim()}>Open and fill</button></div>
       </form> : <>
-        <p>{error || `Authorize submission to ${detail?.url} using the verified contact information and requested generated documents for this application?`}</p>
+        <p>{error || `Send verified application fields and requested PDFs through the employer’s application steps at ${detail?.url} and submit the completed form?`}</p>
         <div className="actions"><button autoFocus onClick={closeDialog}>{error ? 'Dismiss' : 'Cancel'}</button>
           {!error && approval && detail && <button className="primary" onClick={() => { setApproval(false); act('submit', detail.id) }}>Approve and submit</button>}</div>
       </>}
