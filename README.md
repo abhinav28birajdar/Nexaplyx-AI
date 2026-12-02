@@ -85,7 +85,7 @@ Run `python scripts/smoke_web.py` after building the frontend to verify the Chro
 
 Deploy the repository to **Vercel** using `web-app` as the root directory and the **Next.js** framework preset. Browser-local tracking works without cloud configuration.
 
-For account sync, apply the migrations in `supabase/migrations` in order. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in Vercel and rebuild. Set your production site URL and allowed redirects in Supabase Auth. Configure an SMTP provider for public email registration.
+For account sync, apply the migrations in `supabase/migrations` in order. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in Vercel and rebuild. Set your production site URL and allowed redirects in Supabase Auth. The published release uses Supabase's default sender for project-team signup. For a deployment with a verified public SMTP sender, set `NEXT_PUBLIC_PUBLIC_SIGNUP_EMAIL=true` to show the public registration label.
 
 In **Account and encrypted sync**, sign in using an email, password and a separate sync passphrase. Use the same passphrase on another browser to unlock the profile and tracker. Changes made during a network interruption are encrypted on the device and replayed on reconnect. Conflicting revisions require a choice.
 

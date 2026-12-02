@@ -481,8 +481,9 @@ async def stop_assist():
 
 
 class ScreeningAnswer(BaseModel):
-    answer: str = Field(min_length=1, max_length=200)
+    answer: str = Field(min_length=1, max_length=2000)
     question: str | None = Field(default=None, max_length=200)
+    prompt_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     reusable: bool = False
 
 
@@ -511,9 +512,12 @@ async def save_outcome(job_id: int, outcome: ApplicationOutcome):
 @app.post("/api/jobs/{job_id}/answer")
 async def answer_screening(job_id: int, response: ScreeningAnswer):
     answer = response.answer.strip()
-    if not answer or any(not char.isprintable() for char in answer):
-        raise HTTPException(422, "Enter a screening answer on a single line.")
-    return workflow.save_screening_answer(job_id, answer, response.reusable, response.question)
+    pending = workflow.answer_waiters.get(job_id)
+    multiline = pending and pending.kind == "textarea"
+    if (not answer or (not multiline and len(answer) > 200) or
+            any(not char.isprintable() and not (multiline and char == "\n") for char in answer)):
+        raise HTTPException(422, "Enter a screening answer that fits this field.")
+    return await workflow.save_screening_answer(job_id, answer, response.reusable, response.question, response.prompt_id)
 
 
 @app.post("/api/jobs/{job_id}/{action}")

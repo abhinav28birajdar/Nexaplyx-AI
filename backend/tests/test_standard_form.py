@@ -102,6 +102,8 @@ def test_native_employer_application(api, monkeypatch, employer, automatic):
     ("", "Thank you", "uncertain", 1),
     ("", "No application received. Application reference: EMP-4242", "uncertain", 1),
     ('<label>Cover letter<input type="file" name="letter" accept=".docx"></label>', "", "manual", 0),
+    ('<fieldset><legend>Which schedule suits you?</legend><label><input type="radio" name="shift" value="1">'
+     'Morning</label><label><input type="radio" name="shift" value="1">Evening</label></fieldset>', "", "manual", 0),
 ])
 def test_intervention_and_uncertainty(api, monkeypatch, employer, extra, confirmation, state, sent):
     configure(api, monkeypatch)
@@ -143,11 +145,42 @@ def test_multistep_with_real_documents_no_model_and_question_resume(api, monkeyp
     assert pending["screening"]["question"] == "notice period in days"
     assert len(config["drafts"]) == 1 and b"%PDF-" in config["drafts"][0] and not records
     assert api.post(f"/api/jobs/{job}/answer", json={"answer":"14","question":"a different question"}).status_code == 409
+    assert api.post(f"/api/jobs/{job}/answer", json={"answer":"-2","question":"notice period in days"}).status_code == 409
+    assert api.get(f"/api/jobs/{job}").json()["state"] == "needs_answer"
     api.post(f"/api/jobs/{job}/answer", json={"answer":"14","question":"notice period in days","reusable":True}).raise_for_status()
     result = wait_for(api, job, "applied")
     assert result["confirmation"] == "EMP-4242" and result["analysis_mode"] == "local"
     assert len(config["drafts"]) == len(records) == 1
     assert b"notice=14" in records[0] and b"company=Example+Corp" in records[0]
+
+
+def test_employer_choices_and_written_response(api, employer):
+    records, config = employer
+    config["extra"] = """<label>Which work arrangement do you prefer?
+      <select name="work" required><option value="">Select</option><option value="h">Hybrid</option>
+      <option value="r">Remote</option></select></label><fieldset><legend>Which schedule suits you?</legend>
+      <label><input type="radio" name="schedule" value="am" required>Morning</label>
+      <label><input type="radio" name="schedule" value="pm">Evening</label></fieldset>
+      <label>Describe a project you worked on.<textarea name="project" required></textarea></label>"""
+    api.put("/api/profile", json={"name":"QA Candidate", "email":"qa@example.test", "facts":["Project QA"],
+                                 "verified":True}).raise_for_status()
+    job = api.post("/api/jobs", json={"urls":[JOB], "analysis_mode":"local","task_mode":"autonomous"}).raise_for_status().json()["id"]
+    responses = [
+        ("Which work arrangement do you prefer?", ["Hybrid","Remote"], "Remote"),
+        ("Which schedule suits you?", ["Morning","Evening"], "Morning"),
+        ("Describe a project you worked on.", [], "I wrote and tested a Python service.\nI documented the release."),
+    ]
+    for question, choices, answer in responses:
+        screening = wait_for(api, job, "needs_answer")["screening"]
+        assert screening["question"] == question and screening["choices"] == choices and not records
+        if choices:
+            assert api.post(f"/api/jobs/{job}/answer", json={"question":question,"answer":"Other"}).status_code == 409
+        assert api.post(f"/api/jobs/{job}/answer", json={"question":question,"prompt_id":"0"*32,"answer":answer}).status_code == 409
+        api.post(f"/api/jobs/{job}/answer", json={"question":question,"prompt_id":screening["prompt_id"],"answer":answer}).raise_for_status()
+    assert wait_for(api, job, "applied")["confirmation"] == "EMP-4242"
+    assert len(records) == 1
+    assert b'name="work"\r\n\r\nr' in records[0] and b'name="schedule"\r\n\r\nam' in records[0]
+    assert b'I documented the release.' in records[0]
 
 
 def test_direct_application_identifies_role_without_inventing_requirements():

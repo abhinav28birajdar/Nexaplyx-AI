@@ -7,6 +7,7 @@ import { emptyWorkspace, seal, unseal, type Outbox, type Snapshot, type Vault } 
 
 const project = process.env.NEXT_PUBLIC_SUPABASE_URL
 const publicKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+const publicSignupEmail = process.env.NEXT_PUBLIC_PUBLIC_SIGNUP_EMAIL === 'true'
 const client = project && publicKey ? createClient(project, publicKey, {
   auth: { persistSession: false, detectSessionInUrl: false, autoRefreshToken: true },
 }) : null
@@ -224,11 +225,12 @@ export function CloudWorkspace({ onOpen }: { onOpen: (vault: Vault | null) => vo
         <div className="actions"><button disabled={!ready || busy}>{recovery === 'change' ? 'Save new password' : 'Send reset link'}</button>
           <button type="button" disabled={busy} onClick={() => setRecovery(null)}>Back to sign in</button></div>
       </form> : <form method="post" onSubmit={signIn}><p>Your account workspace holds an encrypted profile and job tracker. Keep the same sync passphrase on each device. Losing it prevents recovery.</p>
+        {register && !publicSignupEmail && <p>Signup email is available to project team members. Anyone can use the tracker in this browser.</p>}
         <label>Account email<input type="email" name="email" autoComplete="username" required /></label>
         <label>Account password<input type="password" name="password" autoComplete={register ? 'new-password' : 'current-password'} required /></label>
         <label>Sync passphrase<input type="password" name="passphrase" autoComplete="off" minLength={12} maxLength={256} required /></label>
         <div className="actions"><button disabled={!ready || busy}>{register ? 'Create account' : 'Sign in and unlock'}</button>
-        <button type="button" disabled={!ready || busy} onClick={() => setRegister(!register)}>{register ? 'Use existing account' : 'Register a new account'}</button>
+        <button type="button" disabled={!ready || busy} onClick={() => setRegister(!register)}>{register ? 'Use existing account' : publicSignupEmail ? 'Register a new account' : 'Register a team account'}</button>
         {!register && <button type="button" disabled={!ready || busy} onClick={() => setRecovery('request')}>Forgot password?</button>}</div>
       </form>}
     {connected && <WorkerQueue client={client} project={project!} publicKey={publicKey!}

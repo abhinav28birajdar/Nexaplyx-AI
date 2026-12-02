@@ -1,6 +1,6 @@
 # Cross-portal application audit
 
-Reviewed on 30 November 2026 against the supplied 71-section *Fully Autonomous Job Application Agent* brief. The previous [57-section audit](application-audit.md) records the earlier baseline.
+Reviewed against the supplied 71-section *Fully Autonomous Job Application Agent* brief. Release checks were updated on 2 December 2026. The previous [57-section audit](application-audit.md) records the earlier baseline.
 
 ## Which applications can run
 
@@ -12,7 +12,7 @@ Paste a public HTTPS job link in the Windows dashboard. The worker reads a publi
 | Lever | Public Postings API. Recognizes a job URL or its apply link. | Prepares documents and opens the hosted form for completion. Chrome assistance depends on the page fields. | Live Palantir posting read and a controlled URL routing test. |
 | Ashby | Public board feed filtered to the exact listed job. Recognizes the application link. | Prepares documents and hands off to the hosted form. | Live Ashby posting read and a controlled URL routing test. |
 | SmartRecruiters | Public posting API scoped to company and advertised job ID. | Prepares documents and hands off to the hosted form. | Live Bosch posting read and a controlled URL routing test. |
-| Workday | Generic reader when the job details are present in the public response. | Interactive form, authentication and security checks require the employer's browser. | The supplied NTT *Associate Software Development Engineer* application URL returned a description. Read-only form inspection found no supported form. |
+| Workday | Generic reader when the job details are present in the public response. | Interactive form and authentication require the employer's browser. | The supplied NTT R-147641 posting produced PDFs on 30 November. On 2 December the employer displayed “The page you are looking for doesn't exist.” |
 | Custom employer site with a standard HTML form | A single structured posting, identifiable description or directly named application form. | Validates fields, fills contact data, attaches requested PDFs, sends once and saves an explicit receipt. | Chromium and a local HTTP employer received multipart PDF bytes. Both opt-in and per-job approval paths were exercised. |
 | SAP SuccessFactors, Oracle Recruiting Cloud, iCIMS, Taleo, BambooHR, Recruitee and Jobvite | Public links enter the generic reader. Extraction depends on the response. | Generic form rules apply. Candidate can open the original link from the tracker. | Dedicated adapters and live compatibility on these seven systems remain unverified. |
 | Development recruitment portal | Dedicated fixture reader | Synthetic registration, activation, account reuse, screening, multi-page completion, upload and receipt. | Local browser suite. Gemini analysis and activation mail are simulated. |
@@ -49,13 +49,21 @@ Live examples used public reads only. [Lever posting](https://jobs.lever.co/pala
 | 8–9 | Chrome pairs with a local agent. Scoped form actions, Chrome field filling, PDF selection and local review are exercised. Hosted site can open a draft. | A full application on an interactive live employer through the hosted site |
 | 10–12 | Web Crypto, database revision conflicts, cross-account isolation, encrypted queue delivery, worker revocation and local receipt deduplication have tests. | Two real user devices with a confirmed email account |
 | 13–14 | A substituted Gemini client checks that the payload contains only posting text. Model-supplied fact IDs are ignored. The deterministic workflow chooses available actions. | Live model behavior across adversarial postings and validation of any future paid-data mode |
-| 15 | Local Windows packaging and desktop smoke tests can run against the built application. | Clean installation, upgrade and removal on a separate supported Windows machine |
+| 15 | The release workflow installed the packaged app on a clean Windows runner, checked Chrome registration, launched the app, saved a verified profile and tested removal. | Upgrade from an earlier installed version |
 
 Run the Windows suite with `pwsh -File scripts/test.ps1`. For a repeatable read-only live check, set `NEXAPLYX_LIVE_POSTING_URL` and run `python -m pytest backend/tests/test_live.py -k public_posting_read` in the configured backend environment.
 
 The public provider readers use documented posting interfaces. [Lever Postings API](https://github.com/lever/postings-api) · [Ashby Job Postings API](https://developers.ashbyhq.com/docs/public-job-posting-api) · [SmartRecruiters Posting API](https://developers.smartrecruiters.com/docs/posting-api)
 
+## Version 1.6.1 screening questions
+
+On supported native forms, the desktop displays the employer's labeled text, numeric and date questions, dropdown choices and grouped radio buttons. A long-answer field accepts a written response. The worker validates a candidate's answer before resuming, and a stale prompt or unavailable option leaves the current question open. Optional answer reuse includes the verified profile, posting path, field name, question and choices. A controlled employer received the selected values and written answer in one submission and returned its application reference.
+
+The local Windows suite passed 45 tests on 2 December. The two opt-in tests for live Gemini and Gmail did not run. The NTT link is currently unavailable in the employer's own browser. The production web tracker imported Greenhouse's Enterprise Account Manager role, and the desktop generated a résumé and cover letter for it. [Greenhouse posting](https://job-boards.greenhouse.io/greenhouse/jobs/8354007)
+
 ## Version 1.6 verification
+
+On 2 December, the published website loaded, both release downloads returned their expected file signatures, and the two-browser UI test passed for unlock, encrypted offline edits, revision conflicts and sign-out using a synthetic authentication service. Supabase persisted the production site URL for email redirects. The production release uses team-only signup email. [Windows installer verification](https://github.com/abhinav28birajdar/Nexaplyx.ai/actions/runs/46400813591) · [Web and Postgres verification](https://github.com/abhinav28birajdar/Nexaplyx.ai/actions/runs/46400813672)
 
 The database suite exercises account isolation, concurrent revision conflicts, worker capabilities and revocation. The Windows suite includes a controlled two-page form with a screening pause, genuine PDFs and a final receipt, plus duplicate cloud delivery, research-only and resume-only runs. A real production signup, confirmed password login, web-to-desktop request for the NTT posting, local PDF generation, cloud status update and worker revocation passed. The Windows suite passed 43 tests with Workday and Greenhouse reads enabled. Live Gemini inference and Gmail access still require working provider credentials.
 

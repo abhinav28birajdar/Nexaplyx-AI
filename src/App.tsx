@@ -27,7 +27,7 @@ type Detail = Job & {
   events: { message: string; created: string }[]
   evidence?: string
   cover_letter?: string | null
-  screening: { question: string; answer: string | null } | null
+  screening: { question: string; answer: string | null; prompt_id?: string; kind?: string; choices?: string[] } | null
 }
 type Inbox = { email: string; messages: { subject?: string; from?: string; date?: string }[] }
 type Theme = 'system' | 'dark' | 'light'
@@ -178,7 +178,7 @@ function App() {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     void run(async () => {
-      await api('answer', { id, question: detail?.screening?.question, answer: data.get('answer'), reusable: data.has('reusable') })
+      await api('answer', { id, question: detail?.screening?.question, prompt_id: detail?.screening?.prompt_id, answer: data.get('answer'), reusable: data.has('reusable') })
       setDetail(await api<Detail>('job', { id }))
     })
   }
@@ -384,8 +384,12 @@ function App() {
                 {Object.entries(outcomeLabels).map(([stage, label]) => <option key={stage} value={stage}>{label}</option>)}
               </select>
             </label>}
-            {detail.screening && detail.state === 'needs_answer' && <form key={detail.id} onSubmit={event => answerScreening(event, detail.id)}>
-              <label>{detail.screening.question}<input name="answer" required maxLength={200} /></label>
+            {detail.screening && detail.state === 'needs_answer' && <form key={detail.screening.prompt_id || detail.id} onSubmit={event => answerScreening(event, detail.id)}>
+              <label>{detail.screening.question}{detail.screening.choices?.length ?
+                <select name="answer" required defaultValue=""><option value="" disabled>Choose an answer</option>
+                  {detail.screening.choices.map(choice => <option key={choice} value={choice}>{choice}</option>)}</select> :
+                detail.screening.kind === 'textarea' ? <textarea name="answer" required maxLength={2000} rows={4} /> :
+                <input name="answer" type={detail.screening.kind === 'date' ? 'date' : 'text'} required maxLength={200} />}</label>
               <label className="check"><input type="checkbox" name="reusable" /> Reuse this answer for the same question and employer path with this verified profile</label>
               <button className="primary" disabled={busy}>Save answer</button>
             </form>}

@@ -147,7 +147,7 @@ ipcMain.handle('nexaplyx:request', async (event, action, payload) => {
     if (action === 'interview') return { data: await request('GET', route + '/interview') }
     if (action === 'outcome') return { data: await request('PUT', route + '/outcome', { stage: payload.stage }) }
     if (action === 'assist') return { data: await request('POST', route + '/assist', { first_name: payload.first_name, last_name: payload.last_name, attach_resume: payload.attach_resume }) }
-    if (action === 'answer') return { data: await request('POST', route + '/answer', { question: payload.question, answer: payload.answer, reusable: payload.reusable }) }
+    if (action === 'answer') return { data: await request('POST', route + '/answer', { question: payload.question, prompt_id: payload.prompt_id, answer: payload.answer, reusable: payload.reusable }) }
     if (action === 'notify') {
       const job = await request('GET', route)
       const states = { applied: 'Application confirmed', review: 'Application ready for approval', needs_answer: 'Screening answer needed', manual: 'Application ready in NEXAPLYX AI', failed: 'Application needs attention', uncertain: 'Verify the submission result' }

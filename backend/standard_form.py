@@ -25,6 +25,94 @@ CONTACT_LABELS = {
 }
 FINAL = re.compile(r"^(submit|send) (my |your )?application$", re.I)
 CONTINUE = re.compile(r"^(next(?: step)?|continue|save and continue|review application)$", re.I)
+KNOWN_QUESTION = re.compile(r"(?:what is your )?(?:notice period(?: in (?:days|weeks))?|earliest (?:possible )?start date|"
+                            r"years of (?:professional |relevant )?(?:work )?experience)\??", re.I)
+QUESTION_START = re.compile(r"^(?:what|which|where|how|when|why|do you|did you|will you|would you|can you|"
+                            r"are you|have you|describe|list|tell us|please describe|please select)\b", re.I)
+PERSONAL_REVIEW = re.compile(r"\b(?:password|passcode|one.time|verification code|captcha|signature|sign here|"
+                             r"consent|agree|terms|attest|certify|authorize|declaration|social security|ssn|"
+                             r"passport|national id|bank|date of birth|ethnicity|race|religion|disability|"
+                             r"gender|sexual orientation|veteran)\b", re.I)
+
+
+async def field_label(field):
+    return await field.evaluate(r"""el => {
+      const text = node => {
+        const copy = node.cloneNode(true)
+        for (const control of copy.querySelectorAll('select,input,textarea,button')) control.remove()
+        return copy.textContent
+      }
+      const ids = (el.getAttribute('aria-labelledby') || '').split(/\s+/)
+      const linked = ids.map(id => document.getElementById(id)).filter(Boolean).map(text).join(' ')
+      return (el.getAttribute('aria-label') || linked || Array.from(el.labels || [],text).join(' '))
+        .replace(/\s+/g,' ').replace(/^\s*\*|\*\s*$/g,'').trim()
+    }""")
+
+
+async def fill_screening(field, form, kind, name, title, ask):
+    choices = {}
+    if kind == "radio":
+        group = field.locator("xpath=ancestor::fieldset[1]")
+        if await group.count() != 1 or await group.locator(":scope > legend").count() != 1:
+            raise PortalError("The employer's choice group needs browser review.")
+        title = (await group.locator(":scope > legend").inner_text()).strip().strip("*").strip()
+        radios = await group.locator('input[type="radio"]').all()
+        siblings = await form.locator('input[type="radio"]').evaluate_all("els => els.map(el => el.name)")
+        if len(radios) > 60:
+            raise PortalError("The employer's list of options needs browser review.")
+        if siblings.count(name) != len(radios):
+            raise PortalError("The choice group overlaps another question.")
+        values = set()
+        for radio in radios:
+            if await radio.get_attribute("name") != name or not await radio.is_visible() or await radio.is_checked():
+                raise PortalError("Review the employer's grouped or preselected answer.")
+            if await radio.is_enabled():
+                label = await field_label(radio)
+                value = await radio.get_attribute("value")
+                if not label or label in choices or not value or value in values:
+                    raise PortalError("The employer's answer labels are ambiguous.")
+                choices[label] = radio
+                values.add(value)
+    elif kind == "select-one":
+        if await field.input_value():
+            raise PortalError("Review the existing selection in the employer form.")
+        options = field.locator("option")
+        if await options.count() > 61:
+            raise PortalError("The employer's list of options needs browser review.")
+        for option in await options.all():
+            value = await option.evaluate("el => el.value")
+            if not value or not await option.is_enabled():
+                continue
+            label = (await option.evaluate("el => el.label")).strip()
+            if not label or label in choices or value in choices.values():
+                raise PortalError("The employer's choices are ambiguous.")
+            choices[label] = value
+
+    if not title or len(title) > 200 or PERSONAL_REVIEW.search(title) or not (
+            KNOWN_QUESTION.fullmatch(title) or QUESTION_START.match(title) or title.endswith("?")):
+        raise PortalError("Complete this question directly in the employer form.")
+    if kind in ("radio", "select-one") and (not 1 <= len(choices) <= 60 or any(len(key) > 200 for key in choices)):
+        raise PortalError("The employer's list of options needs browser review.")
+    if not choices and await field.input_value():
+        raise PortalError("Review the answer already present in the form.")
+
+    async def valid(value):
+        if choices:
+            return value in choices
+        return await field.evaluate("""(el,value) => {
+          const copy = el.cloneNode(false)
+          copy.value = value
+          return copy.value === value && (copy.maxLength < 0 || value.length <= copy.maxLength) && copy.checkValidity()
+        }""", value)
+
+    question = title.casefold() if KNOWN_QUESTION.fullmatch(title) else title
+    answer = await ask(question, name, kind, list(choices), valid)
+    if kind == "radio":
+        await choices[answer].check()
+    elif kind == "select-one":
+        await field.select_option(value=choices[answer])
+    else:
+        await field.fill(answer)
 
 
 def same_site(base, relative):
@@ -41,7 +129,10 @@ def application_page(url, expected_posting):
     current = api_text if target else public_portal.posting_text(deepcopy(tree))
     if not expected_posting or public_portal.fingerprint(current) != expected_posting:
         raise PortalError("The posting changed after preparation. Review the current employer page.")
-    if not tree.xpath("//form[.//input[@type='email'] or .//input[@autocomplete='email']]"):
+    buttons = tree.xpath("//form//button | //form//input[@type='submit']")
+    step_labels = [" ".join((b.get("aria-label") or b.text_content().strip() or b.get("value") or "").split()) for b in buttons]
+    if not (any(FINAL.fullmatch(label) or CONTINUE.fullmatch(label) for label in step_labels) or
+            tree.xpath("//form[.//input[@type='email'] or .//input[@autocomplete='email']]")):
         links = {same_site(url, link.get("href")) for link in tree.xpath("//a[@href]")
                  if " ".join(link.text_content().lower().split()) in ("apply", "apply now", "apply for this job")}
         if len(links) != 1:
@@ -86,6 +177,7 @@ async def form_payload(page, profile, resume, cover_letter, previous, ask):
         raise PortalError("The application needs browser review before it can be sent.")
     fields = form.locator("input, select, textarea")
     filled = set()
+    radio_groups = set()
     for field in await fields.all():
         if not await field.is_enabled():
             continue
@@ -98,9 +190,8 @@ async def form_payload(page, profile, resume, cover_letter, previous, ask):
             continue
         if not name or not await field.is_visible():
             raise PortalError("The form contains an unrecognized or hidden field.")
-        label = await field.evaluate(r"""el => (el.getAttribute('aria-label') ||
-          [...(el.labels || [])].map(l => l.textContent).join(' ') || el.name)
-          .toLowerCase().replace(/[\s_*-]+/g, ' ').trim()""")
+        title = await field_label(field)
+        label = re.sub(r"[\s_*-]+", " ", title or name).strip().lower()
         if kind in ("text", "email", "tel", "url", "select-one") and label in CONTACT_LABELS:
             key = CONTACT_LABELS[label]
             value = profile.get(key) or (profile.get("application_fields") or {}).get(key)
@@ -128,14 +219,15 @@ async def form_payload(page, profile, resume, cover_letter, previous, ask):
                     or not accepted.intersection({"", ".pdf", "application/pdf", "application/*", "*/*"})):
                 raise PortalError("The employer's document request needs review.")
             await field.set_input_files(path)
-        elif (ask and kind in ("number", "text", "textarea", "date") and not await field.input_value()
-              and re.fullmatch(r"(?:what is your )?(?:notice period(?: in (?:days|weeks))?|earliest (?:possible )?start date|"
-                               r"years of (?:professional |relevant )?(?:work )?experience)(?:\?)?", label)):
-            key = "answer:" + label
+        elif ask and kind in ("number", "text", "textarea", "date", "radio", "select-one"):
+            if kind == "radio" and name in radio_groups:
+                continue
+            if kind == "radio":
+                radio_groups.add(name)
+            key = "answer:" + name
             if key in filled:
                 raise PortalError("The employer repeated a screening question. Review it in your browser.")
-            answer = await ask(label)
-            await field.fill(answer)
+            await fill_screening(field, form, kind, name, title, ask)
         else:
             raise PortalError("The employer requests additional information. Complete this form in your browser.")
         filled.add(key)
