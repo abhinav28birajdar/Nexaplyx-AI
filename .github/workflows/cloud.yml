@@ -1,16 +1,10 @@
-name: Web and sync verification
+name: Cloud checks
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
-  verify:
+  web:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: local-ci-only
-        ports:
-          - 5432:5432
-        options: --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,27 +13,17 @@ jobs:
           cache: npm
           cache-dependency-path: web-app/package-lock.json
       - run: npm ci --prefix web-app
-      - run: npm run build --prefix web-app
-        env:
-          NEXT_PUBLIC_SUPABASE_URL: https://workspace.example.test
-          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_synthetic_for_local_ui_tests
-      - run: node --experimental-strip-types --test web-app/tests/crypto.test.mjs
+      - run: npm run build
+  worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Verify browser sync and offline conflicts
-        run: |
-          python -m pip install "$(sed -n '/^playwright==/p' backend/requirements.lock.txt | tr -d '\r')"
-          python -m playwright install --with-deps chromium --only-shell
-          npm run start --prefix web-app -- --hostname 127.0.0.1 --port 3280 &
-          server_pid=$!
-          trap 'kill "$server_pid"' EXIT
-          for i in {1..30}; do curl -fsS http://127.0.0.1:3280/ -o /dev/null && break; sleep 1; done
-          python scripts/smoke_cloud.py http://127.0.0.1:3280 https://workspace.example.test
-      - name: Exercise database migrations and account permissions
-        run: |
-          for file in supabase/tests/bootstrap.sql supabase/migrations/*.sql supabase/tests/isolation.sql supabase/tests/queue.sql; do
-            psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f "$file"
-          done
-        env:
-          PGPASSWORD: local-ci-only
+          cache: pip
+      - run: pip install -r backend/requirements.txt pytest
+      - run: python -m playwright install --with-deps chromium --only-shell
+      - run: python -m backend.provision --plan
+      - run: python -m pytest -q backend/tests
+      - run: docker build -t nexaplyx-cloud .

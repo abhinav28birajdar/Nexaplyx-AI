@@ -3,6 +3,7 @@ import asyncio
 import base64
 import re
 from copy import deepcopy
+from contextlib import AsyncExitStack
 from urllib.parse import urljoin, urlsplit
 
 from lxml import html
@@ -270,37 +271,39 @@ def receipt(status, headers, body):
     return refs.pop()
 
 
-async def submit(url, profile, resume, cover_letter, expected_posting, before_send, progress=None, ask=None):
+async def submit(url, profile, resume, cover_letter, expected_posting, before_send, progress=None, ask=None, observe=None):
     page_url, tree = await asyncio.to_thread(application_page, url, expected_posting)
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch()
+        browser = await playwright.chromium.launch(chromium_sandbox=True)
         try:
-            page = await browser.new_page(java_script_enabled=False, service_workers="block")
-            await page.route("**/*", lambda route: route.abort())
-            completed, seen = set(), set()
-            for step in range(1, 11):
-                await page.set_content(html.tostring(tree, encoding="unicode"))
-                action, content_type, body, completed, final = await form_payload(page, profile, resume, cover_letter, completed, ask)
-                destination = same_site(page_url, action or page_url)
-                # A repeated step can be a validation error. Never send its data twice.
-                controls = await page.locator("form").evaluate_all("""forms => forms.flatMap(form =>
-                  [...form.elements].map(el => [el.name, el.type, el.type === 'hidden' && el.name === 'step' ? el.value : '']))""")
-                signature = (destination, repr(controls), final)
-                if signature in seen or (step == 10 and not final):
-                    raise PortalError("The form repeated a step or exceeded ten pages. Check the employer portal.")
-                seen.add(signature)
-                await asyncio.to_thread(public_portal.check_access, destination)
-                if step == 1:
-                    before_send()
-                if progress:
-                    progress(step, final)
-                status, headers, response = await asyncio.to_thread(public_portal.exchange, destination, "POST", body, content_type)
-                if final:
-                    return receipt(status, headers, response)
-                if status != 200:
-                    raise PortalError("The employer did not confirm the next step. Check the portal before continuing.")
-                tree = public_portal.parse_page(destination, headers, response)
-                validate_page(headers, tree)
-                page_url = destination
+            async with AsyncExitStack() as stack:
+                page = await browser.new_page(java_script_enabled=False, service_workers="block")
+                await page.route("**/*", lambda route: route.abort())
+                completed, seen = set(), set()
+                for step in range(1, 11):
+                    await page.set_content(html.tostring(tree, encoding="unicode"))
+                    if step == 1 and observe:
+                        await stack.enter_async_context(observe(page))
+                    action, content_type, body, completed, final = await form_payload(page, profile, resume, cover_letter, completed, ask)
+                    destination = same_site(page_url, action or page_url)
+                    # A repeated step can be a validation error. Never send its data twice.
+                    controls = await page.locator("form").evaluate_all("""forms => forms.flatMap(form =>
+                      [...form.elements].map(el => [el.name, el.type, el.type === 'hidden' && el.name === 'step' ? el.value : '']))""")
+                    signature = (destination, repr(controls), final)
+                    if signature in seen or (step == 10 and not final):
+                        raise PortalError("The form repeated a step or exceeded ten pages. Check the employer portal.")
+                    seen.add(signature)
+                    await asyncio.to_thread(public_portal.check_access, destination)
+                    await before_send(step, final)
+                    if progress:
+                        await progress(step, final)
+                    status, headers, response = await asyncio.to_thread(public_portal.exchange, destination, "POST", body, content_type)
+                    if final:
+                        return receipt(status, headers, response)
+                    if status != 200:
+                        raise PortalError("The employer did not confirm the next step. Check the portal before continuing.")
+                    tree = public_portal.parse_page(destination, headers, response)
+                    validate_page(headers, tree)
+                    page_url = destination
         finally:
             await browser.close()

@@ -1,93 +1,13 @@
 {
   "name": "nexaplyx-ai",
   "private": true,
-  "version": "1.6.1",
-  "type": "module",
-  "main": "desktop/main.cjs",
+  "version": "2.0.0-beta.1",
   "scripts": {
-    "dev": "vite",
-    "dev:desktop": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && electron .\"",
-    "build": "tsc -b && vite build",
-    "lint": "oxlint",
-    "preview": "vite preview",
-    "backend": "python -m backend.main",
-    "package": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1"
-  },
-  "build": {
-    "appId": "com.nexaplyx.ai",
-    "productName": "NEXAPLYX AI",
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "dist/**/*",
-      "desktop/**/*",
-      "package.json"
-    ],
-    "extraResources": [
-      {
-        "from": "build/backend-bin/nexaplyx-backend",
-        "to": "backend"
-      },
-      {
-        "from": "build/chromium",
-        "to": "chromium",
-        "filter": [
-          "chromium_headless_shell-*/**/*"
-        ]
-      },
-      {
-        "from": "dist",
-        "to": "dist",
-        "filter": [
-          "index.html",
-          "assets/**/*"
-        ]
-      },
-      {
-        "from": "installer/chrome-native-host.json",
-        "to": "chrome-native-host.json"
-      }
-    ],
-    "win": {
-      "target": [
-        "nsis"
-      ],
-      "artifactName": "NexaplyxAI-Setup.${ext}",
-      "icon": "installer/nexaplyx.ico"
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "NEXAPLYX AI",
-      "include": "installer/chrome-native-host.nsh"
-    },
-    "electronDist": "node_modules/electron/dist"
-  },
-  "dependencies": {
-    "concurrently": "^10.0.7",
-    "lucide-react": "^1.82.0",
-    "motion": "^14.14.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "wait-on": "^9.5.1"
-  },
-  "devDependencies": {
-    "@types/node": "^26.6.6",
-    "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
-    "electron": "^45.5.0",
-    "electron-builder": "^26.18.0",
-    "oxlint": "^1.94.0",
-    "typescript": "~7.0.2",
-    "vite": "^8.4.0"
-  },
-  "allowScripts": {
-    "electron@45.5.0": true
-  },
-  "description": "Local job application preparation and tracking for Windows",
-  "author": "NEXAPLYX AI"
+    "dev": "npm --prefix web-app run dev",
+    "build": "npm --prefix web-app run build",
+    "start": "npm --prefix web-app run start",
+    "test": "python -m pytest backend/tests",
+    "api": "python -m uvicorn backend.main:app",
+    "worker": "python -m backend.worker"
+  }
 }

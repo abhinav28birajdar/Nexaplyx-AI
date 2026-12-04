@@ -7,7 +7,7 @@ from pypdf import PdfReader
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
-from backend import store
+
 
 
 def extract(name, data):
@@ -32,8 +32,8 @@ def extract(name, data):
     raise ValueError("Choose a PDF, DOCX or UTF-8 text resume.")
 
 
-def resume(job_id, profile, fact_ids):
-    path = store.ROOT / "resumes" / "generated" / f"resume-{job_id}.pdf"
+def resume(folder, profile, fact_ids):
+    path = folder / "resume.pdf"
     styles = getSampleStyleSheet()
     facts = profile["facts"]
     ordered_ids = list(dict.fromkeys([*fact_ids, *range(len(facts))]))
@@ -44,8 +44,8 @@ def resume(job_id, profile, fact_ids):
     return write_pdf(path, story, "Resume", profile["name"])
 
 
-def cover_letter(job_id, profile, analysis):
-    path = store.ROOT / "cover-letters" / f"cover-letter-{job_id}.pdf"
+def cover_letter(folder, profile, analysis):
+    path = folder / "cover-letter.pdf"
     styles = getSampleStyleSheet()
     heading = analysis.title[:160] + (f" at {analysis.company[:160]}" if analysis.company else "")
     story = [
@@ -71,4 +71,16 @@ def write_pdf(path, story, title, author):
     temporary = path.with_suffix(".tmp")
     SimpleDocTemplate(str(temporary), title=title, author=author).build(story)
     temporary.replace(path)
-    return str(path.relative_to(store.ROOT))
+    return path
+
+
+def resume_docx(folder, profile, fact_ids):
+    document = Document()
+    document.add_heading(profile["name"], 0)
+    document.add_paragraph(profile["email"])
+    document.add_heading("Experience, education and skills", 1)
+    for idx in fact_ids:
+        document.add_paragraph(profile["facts"][idx], style="List Bullet")
+    path = folder / "resume.docx"
+    document.save(path)
+    return path

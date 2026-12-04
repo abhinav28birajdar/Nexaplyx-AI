@@ -1,10 +1,7 @@
 'use client'
-
 import { useLayoutEffect, useRef, useState } from 'react'
 import gsap from 'gsap'
-import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'framer-motion'
-
 const repository = 'https://github.com/abhinav28birajdar/Nexaplyx.ai'
 const socials = [
   ['GitHub profile', 'https://github.com/abhinav28birajdar'],
@@ -13,20 +10,16 @@ const socials = [
   ['Instagram', 'https://www.instagram.com/abhinav28birajdar/'],
   ['Bluesky', 'https://bsky.app/profile/abhinav28birajdar.bsky.social'],
 ]
-
 const steps = [
   { name: 'Import a posting', title: 'Product Designer', detail: 'Bring the employer’s public posting into your workspace and review the role in one place.', label: 'Posting details' },
-  { name: 'Prepare your profile', title: 'Candidate profile', detail: 'Save your experience and skills in this browser, then print a resume from your profile.', label: 'Resume preparation' },
+  { name: 'Prepare your profile', title: 'Candidate profile', detail: 'Verify your experience and skills, then generate a résumé from your profile.', label: 'Resume preparation' },
   { name: 'Track your progress', title: 'Application tracker', detail: 'Keep roles together and update each application as it moves from preparation to interview or closure.', label: 'Application history' },
 ]
-
 type Theme = 'system' | 'light' | 'dark'
-
 export function Header() {
   const product = useRef<HTMLDetailsElement>(null)
-
   return <header className="site-header">
-    <a href="#top" className="brand"><img src="/icons/nexaplyx-mark.png" width="34" height="34" alt="" /> NEXAPLYX AI</a>
+    <a href="/#top" className="brand"><img src="/icons/nexaplyx-mark.png" width="34" height="34" alt="" /> NEXAPLYX AI</a>
     <nav aria-label="Main navigation">
       <details className="product-menu" ref={product} onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
@@ -38,29 +31,27 @@ export function Header() {
       }}>
         <summary>Product</summary>
         <div className="product-links" onClick={() => { if (product.current) product.current.open = false }}>
-          <a href="#workspace">Job tracker</a>
-          {process.env.NEXT_PUBLIC_SUPABASE_URL && <a href="#account">Account and workers</a>}
-          <a href="#candidate-profile">Candidate profile</a>
-          <a href="#platforms">Desktop and Chrome</a>
+          <a href="/workspace/new">Job tracker</a>
+          <a href="/workspace/settings">Account and permissions</a>
+          <a href="/workspace/profile">Candidate profile</a>
+          <a href="/workspace/documents">Documents</a>
         </div>
       </details>
-      <a href="#workflow">How it works</a>
+      <a href="/#how">How it works</a>
       <a href={repository}>GitHub</a>
     </nav>
     <div className="header-actions">
       <ThemePicker />
-      <a className="button" href="#workspace">Open workspace</a>
+      <a className="button" href="/workspace/new">Open workspace</a>
     </div>
   </header>
 }
-
 function ThemePicker() {
   const [theme, setTheme] = useState<Theme>('system')
   useLayoutEffect(() => {
     const saved = document.documentElement.dataset.theme
     if (saved === 'light' || saved === 'dark') setTheme(saved)
   }, [])
-
   function applyTheme(value: Theme) {
     setTheme(value)
     document.documentElement.dataset.theme = value
@@ -70,20 +61,17 @@ function ThemePicker() {
       // The theme still applies for this page when browser storage is unavailable.
     }
   }
-
   return <select className="theme-picker" aria-label="Color theme" value={theme} onChange={event => applyTheme(event.target.value as Theme)}>
     <option value="system">System</option>
     <option value="light">Light</option>
     <option value="dark">Dark</option>
   </select>
 }
-
 export function Introduction() {
   const hero = useRef<HTMLElement>(null)
   const [active, setActive] = useState(0)
   const reduceMotion = useReducedMotion()
   const step = steps[active]
-
   useLayoutEffect(() => {
     const media = gsap.matchMedia(hero.current)
     media.add('(prefers-reduced-motion: no-preference)', () => {
@@ -91,16 +79,15 @@ export function Introduction() {
     })
     return () => media.revert()
   }, [])
-
   return <MotionConfig reducedMotion="user">
     <section className="intro" ref={hero} aria-labelledby="intro-title">
       <div className="intro-copy">
         <p className="eyebrow" data-reveal>Career workspace</p>
         <h1 id="intro-title"><span data-reveal>You Paste.</span><span data-reveal>AI Applies.</span></h1>
-        <p data-reveal>Paste a job link to track the role. Connect the Windows agent to prepare documents, fill contact fields, and submit supported applications with your permission.</p>
+        <p data-reveal>Paste a job link. Your cloud agent prepares the documents, fills supported forms and tracks the employer’s response. You choose when it can send.</p>
         <div className="intro-actions" data-reveal>
-          <a className="button" href="#workspace">Add a job posting</a>
-          <a className="inline-link" href="#workflow">See how it works</a>
+          <a className="button" href="/workspace/new">Start an application</a>
+          <a className="inline-link" href="/#how">See how it works</a>
         </div>
       </div>
       <div className="showcase" id="workflow">
@@ -125,48 +112,6 @@ export function Introduction() {
     </section>
   </MotionConfig>
 }
-
-const platforms = [
-  { title: 'Web workspace', description: 'Import postings, track applications and print a resume. Sign in to sync an encrypted workspace or send a posting to your paired computer.', href: '#workspace', action: 'Open workspace' },
-  { title: 'Windows desktop', description: 'Research a role and prepare PDFs from verified facts. Review each application or authorize submission on supported forms.', setup: 'Install the Windows app and verify your profile. Choose on-device preparation or configure Gemini in Settings.' },
-  { title: 'Chrome extension', description: 'Open a tracked job in the Windows agent, fill verified contact fields on matching application forms, and follow the result.', setup: 'Load the unpacked extension in Chrome, then pair it with a code from desktop Settings.' },
-]
-
-export function Platforms() {
-  const heading = useRef<HTMLHeadingElement>(null)
-
-  useLayoutEffect(() => {
-    const title = heading.current
-    if (!title) return
-    gsap.registerPlugin(ScrollTrigger)
-    const media = gsap.matchMedia()
-    media.add('(prefers-reduced-motion: no-preference)', () => {
-      gsap.from(title, {
-        y: 16,
-        duration: .55,
-        ease: 'power2.out',
-        scrollTrigger: { trigger: title, start: 'top 90%', once: true },
-        clearProps: 'transform',
-      })
-    })
-    return () => media.revert()
-  }, [])
-
-  return <section className="platforms" id="platforms" aria-labelledby="platforms-title">
-    <h2 id="platforms-title" ref={heading}>Choose your workspace.</h2>
-    <div className="platform-grid">
-      {platforms.map(platform => <article className="platform" key={platform.title}>
-        <h3>{platform.title}</h3>
-        <p>{platform.description}</p>
-        {platform.href ? <a className="inline-link" href={platform.href}>{platform.action}</a> :
-          <details className="platform-setup"><summary>Setup</summary><p>{platform.setup}</p>
-            <a className="inline-link" href={repository + '/releases/latest/download/' + (platform.title === 'Windows desktop' ? 'NexaplyxAI-Setup.exe' : 'NexaplyxAI-Chrome.zip')}>
-              {platform.title === 'Windows desktop' ? 'Download Windows installer' : 'Download Chrome extension'}</a></details>}
-      </article>)}
-    </div>
-  </section>
-}
-
 export function Footer() {
   return <footer className="site-footer">
     <div><strong>NEXAPLYX AI</strong><a href="https://abhinav28birajdar.vercel.app/">Built by Abhinav</a></div>

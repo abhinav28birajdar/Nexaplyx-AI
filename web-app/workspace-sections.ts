@@ -1,0 +1,1 @@
+export const sections=['dashboard','new','profile','onboarding','queue','tracker','live','documents','answers','analytics','notifications','settings','help','signin','signup','recover','reset','verify']
