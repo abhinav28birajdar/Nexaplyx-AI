@@ -37,3 +37,5 @@ jobs:
       - run: python -m backend.provision --plan
       - run: python -m pytest -q backend/tests
       - run: docker build -t nexaplyx-cloud .
+      - name: Smoke test the gateway image
+        run: docker run --rm nexaplyx-cloud python -c "from backend.main import app; assert app.title == 'NEXAPLYX cloud'"
