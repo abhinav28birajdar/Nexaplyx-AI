@@ -6,8 +6,8 @@ jobs:
   web:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: npm
@@ -15,15 +15,25 @@ jobs:
       - run: npm ci --prefix web-app
       - run: npm run build
   worker:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    env:
+      NEXAPLYX_BROWSER_CHANNEL: chrome
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
           cache: pip
       - run: pip install -r backend/requirements.txt pytest
-      - run: python -m playwright install --with-deps chromium --only-shell
+      - name: Check the sandboxed system browser
+        run: |
+          google-chrome --version
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as service:
+              browser = service.chromium.launch(channel="chrome", chromium_sandbox=True)
+              browser.close()
+          PY
       - run: python -m backend.provision --plan
       - run: python -m pytest -q backend/tests
       - run: docker build -t nexaplyx-cloud .

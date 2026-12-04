@@ -1,6 +1,7 @@
 """Complete an authorized native HTML application and verify its final receipt."""
 import asyncio
 import base64
+import os
 import re
 from copy import deepcopy
 from contextlib import AsyncExitStack
@@ -274,7 +275,8 @@ def receipt(status, headers, body):
 async def submit(url, profile, resume, cover_letter, expected_posting, before_send, progress=None, ask=None, observe=None):
     page_url, tree = await asyncio.to_thread(application_page, url, expected_posting)
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(chromium_sandbox=True)
+        channel = "chrome" if os.getenv("NEXAPLYX_BROWSER_CHANNEL") == "chrome" else None
+        browser = await playwright.chromium.launch(channel=channel, chromium_sandbox=True)
         try:
             async with AsyncExitStack() as stack:
                 page = await browser.new_page(java_script_enabled=False, service_workers="block")

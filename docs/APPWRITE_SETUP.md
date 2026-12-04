@@ -18,6 +18,8 @@ The Vercel project uses the web-app root with Node 22. Redeploy after changing p
 
 ## Optional Gmail connection
 
+On Ubuntu hosts with stable Google Chrome installed, set NEXAPLYX_BROWSER_CHANNEL to chrome to use the OS-supported sandboxed executable. The container image uses the bundled Chromium shell by default.
+
 Gmail uses a separate Google OAuth web client. Enable the Gmail API, register the exact WEB_APP_ORIGIN plus /workspace/settings redirect URL, and configure GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET and INTEGRATION_ENCRYPTION_KEY on the gateway. The encryption key must be 32 random bytes encoded in standard Base64. Read-only Gmail access requires consent from each user. Google verification or test-user enrollment may be required. Account settings retrieves subject lines and dates when the user initiates a check. [Google web OAuth guide](https://developers.google.com/identity/protocols/oauth2/web-server)
 
 ## Restore a legacy workspace
