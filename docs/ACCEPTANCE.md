@@ -17,6 +17,8 @@ Tested 4 December 2026. The Next.js production build passed locally and on Verce
 
 ## Remaining acceptance work
 
+The free Singapore Appwrite project now contains the 11 schema tables and private candidate file bucket. The console returned matching column types, sizes, indexes, enabled row security, and empty table-wide permissions for all 11. The bucket reported file security, encryption and antivirus enabled. The registered preview origin received the expected unauthenticated 401 from the regional account API with the correct CORS header.
+
 Real Appwrite registration, row and file permissions, tenant isolation, transactions, restart recovery and realtime events require a provisioned project and two controlled test identities. The live worker and gateway require a Linux host. The owner selected a staged worker for this release. Live Gemini and Gmail each require their own provider configuration.
 
 Career portal account creation and reuse, ordinary email activation, interactive JavaScript forms, verified Workday submission, automatic cross-portal discovery, and unattended inbox monitoring remain open. Browser-close and worker-crash recovery have a durable design but still need a deployed restart test. No real employer received an application during this audit.

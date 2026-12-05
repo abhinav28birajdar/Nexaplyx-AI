@@ -5,7 +5,10 @@ export const dynamic = 'force-dynamic'
 
 async function proxy(req: NextRequest, ctx: {params: Promise<{path: string[]}>}) {
   const target = process.env.CLOUD_API_URL
-  if (!target) return Response.json({detail:'The cloud API has not been configured for this deployment.'},{status:503})
+  const functionId = process.env.APPWRITE_GATEWAY_FUNCTION_ID
+  const endpoint = process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT
+  const project = process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID
+  if (!target && !(functionId && endpoint && project)) return Response.json({detail:'The cloud API has not been configured for this deployment.'},{status:503})
   const {path} = await ctx.params
   if (!path.length || path.some(v=>!/^[-\w.]+$/.test(v) || v==='.' || v==='..')) return new Response(null,{status:400})
   if (req.method!=='GET' && req.headers.get('origin')!==req.nextUrl.origin) return new Response(null,{status:403})
@@ -26,6 +29,25 @@ async function proxy(req: NextRequest, ctx: {params: Promise<{path: string[]}>})
     }
   }
   try {
+    if (!target && functionId && endpoint && project) {
+      const result=await fetch(endpoint+'/functions/'+encodeURIComponent(functionId)+'/executions',{
+        method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(40000),
+        headers:{'Content-Type':'application/json','X-Appwrite-Project':project,'X-Appwrite-JWT':token.slice(7)},
+        body:JSON.stringify({async:false,path:'/v1/'+path.map(encodeURIComponent).join('/'),method:req.method,
+          headers:{'x-nexaplyx-encoding':'base64','content-type':req.headers.get('content-type')||'application/json'},
+          body:Buffer.concat(chunks).toString('base64')}),
+      })
+      if (!result.ok) return Response.json({detail:'Appwrite could not authorize or run the workspace API.'},
+        {status:[401,403,429].includes(result.status)?result.status:503})
+      const execution=await result.json()
+      if(execution.status!=='completed') throw Error('Execution unavailable')
+      const response=JSON.parse(execution.responseBody)
+      const headers=new Headers({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
+      for (const header of ['content-type','content-disposition']) {
+        if(typeof response.headers?.[header]==='string') headers.set(header,response.headers[header])
+      }
+      return new Response(Buffer.from(response.body,'base64'),{status:response.status,headers})
+    }
     const upstream=await fetch(target.replace(/\/$/,'')+'/v1/'+path.map(encodeURIComponent).join('/'),{
       method:req.method,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(40000),
       headers:{Authorization:token,'Content-Type':req.headers.get('content-type') || 'application/json'},

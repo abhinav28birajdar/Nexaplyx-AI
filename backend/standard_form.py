@@ -13,18 +13,8 @@ from playwright.async_api import async_playwright
 from backend import posting_apis, public_portal
 from backend.public_portal import PortalError
 
-CONTACT_LABELS = {
-    "name": "name", "full name": "name", "applicant name": "name",
-    "first name": "first_name", "given name": "first_name",
-    "last name": "last_name", "family name": "last_name", "surname": "last_name",
-    "email": "email", "email address": "email", "phone": "phone", "phone number": "phone",
-    "city": "city", "country": "country", "country of residence": "country",
-    "current company": "current_company", "current employer": "current_company",
-    "current job title": "current_title", "current title": "current_title",
-    "linkedin": "linkedin", "linkedin profile": "linkedin", "linkedin url": "linkedin",
-    "portfolio": "portfolio", "portfolio url": "portfolio", "github url": "github",
-    "school": "school", "university": "school", "degree": "degree", "field of study": "field_of_study",
-}
+from backend.contact_fields import CONTACT_LABELS
+
 FINAL = re.compile(r"^(submit|send) (my |your )?application$", re.I)
 CONTINUE = re.compile(r"^(next(?: step)?|continue|save and continue|review application)$", re.I)
 KNOWN_QUESTION = re.compile(r"(?:what is your )?(?:notice period(?: in (?:days|weeks))?|earliest (?:possible )?start date|"

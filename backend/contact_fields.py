@@ -1,0 +1,12 @@
+CONTACT_LABELS = {
+    "name": "name", "full name": "name", "applicant name": "name",
+    "first name": "first_name", "given name": "first_name",
+    "last name": "last_name", "family name": "last_name", "surname": "last_name",
+    "email": "email", "email address": "email", "phone": "phone", "phone number": "phone",
+    "city": "city", "country": "country", "country of residence": "country",
+    "current company": "current_company", "current employer": "current_company",
+    "current job title": "current_title", "current title": "current_title",
+    "linkedin": "linkedin", "linkedin profile": "linkedin", "linkedin url": "linkedin",
+    "portfolio": "portfolio", "portfolio url": "portfolio", "github url": "github",
+    "school": "school", "university": "school", "degree": "degree", "field of study": "field_of_study",
+}

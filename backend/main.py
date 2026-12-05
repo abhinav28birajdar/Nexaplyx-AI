@@ -2,6 +2,7 @@
 import json
 import re
 import time
+from contextvars import ContextVar
 from pathlib import Path
 from urllib.parse import urldefrag
 
@@ -21,21 +22,24 @@ from backend.schema import BUCKET
 app = FastAPI(title="NEXAPLYX cloud", version="2.0")
 app.include_router(live_router)
 config = Config.load()
+invocation_config = ContextVar("invocation_config", default=None)
 
 
 def repository():
-    if not config.ready():
+    current = invocation_config.get() or config
+    if not current.ready():
         raise HTTPException(503, "Appwrite configuration is incomplete.")
-    return Repository(config)
+    return Repository(current)
 
 
 def owner(authorization: str = Header(default="")):
     if not authorization.startswith("Bearer ") or not 10<=len(authorization)<=16000:
         raise HTTPException(401,"Sign in to your account.")
-    if not config.ready():
+    current = invocation_config.get() or config
+    if not current.ready():
         raise HTTPException(503,"Appwrite configuration is incomplete.")
     try:
-        user = identify(config, authorization[7:])
+        user = identify(current, authorization[7:])
     except AppwriteException as exc:
         if exc.code in (400,401,403):
             raise HTTPException(401,"Your session expired. Sign in again.") from None
@@ -67,7 +71,7 @@ def conflict(_, exc):
 
 @app.get("/health")
 def health():
-    return {"service":"nexaplyx-api","configured":config.ready()}
+    return {"service":"nexaplyx-api","configured":(invocation_config.get() or config).ready()}
 
 
 @app.get("/ready")

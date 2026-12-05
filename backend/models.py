@@ -23,7 +23,7 @@ class Profile(Input):
     @field_validator("application_fields")
     @classmethod
     def fields(cls, values):
-        from backend.standard_form import CONTACT_LABELS
+        from backend.contact_fields import CONTACT_LABELS
         if any(k not in CONTACT_LABELS.values() or k in {"name","email"} or len(v)>300 for k,v in values.items()):
             raise ValueError("Unsupported profile field")
         return values
