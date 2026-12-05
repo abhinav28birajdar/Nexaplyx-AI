@@ -13,12 +13,13 @@ Tested 4 December 2026. The Next.js production build passed locally and on Verce
 | Gmail | The tested callback used read-only scope, PKCE, an owner-bound state and encrypted storage. A replay failed. Real Google consent and delivery remain unverified. |
 | Public Greenhouse | The cloud worker read the Enterprise Account Manager posting and returned 7,859 characters. This was a read-only check. [Employer posting](https://job-boards.greenhouse.io/greenhouse/jobs/8354007) |
 | NTT Workday R-147641 | The supplied application URL did not yield a single identifiable public description to the cloud worker. No candidate data was sent. |
-| Web deployment | Vercel served the protected branch preview and the workspace diagnostics page. The production alias still serves v1.6.1. |
+| Web deployment | Vercel serves the Appwrite workspace from `main` at [the production domain](https://nexaplyx-ai.vercel.app/workspace). |
+| Production authentication, 5 December 2026 | A temporary account registered and signed in, read its account and obtained a JWT. The production gateway returned 403 before email verification. Signing out returned 204 and the subsequent account read returned 401. The test account was deactivated. Signup, recovery, reset and verification pages returned 200. Email delivery and completion of emailed links still need an inbox test. |
 
 ## Remaining acceptance work
 
 The free Singapore Appwrite project now contains the 11 schema tables and private candidate file bucket. The console returned matching column types, sizes, indexes, enabled row security, and empty table-wide permissions for all 11. The bucket reported file security, encryption and antivirus enabled. The registered preview origin received the expected unauthenticated 401 from the regional account API with the correct CORS header.
 
-Real Appwrite registration, row and file permissions, tenant isolation, transactions, restart recovery and realtime events require a provisioned project and two controlled test identities. The live worker and gateway require a Linux host. The owner selected a staged worker for this release. Live Gemini and Gmail each require their own provider configuration.
+The production gateway runs as an Appwrite Function. Verified-account profile persistence was exercised on the earlier preview. File isolation between two live accounts, transactions across worker restarts and realtime events still need end-to-end checks. The worker is staged pending a Linux host. Live Gemini and Gmail each require their own provider configuration.
 
 Career portal account creation and reuse, ordinary email activation, interactive JavaScript forms, verified Workday submission, automatic cross-portal discovery, and unattended inbox monitoring remain open. Browser-close and worker-crash recovery have a durable design but still need a deployed restart test. No real employer received an application during this audit.
