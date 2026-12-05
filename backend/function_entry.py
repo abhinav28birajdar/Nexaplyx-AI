@@ -2,8 +2,16 @@
 import os
 import base64
 import binascii
+import sys
+from pathlib import Path
 
 import httpx
+
+# Open Runtimes loads the entrypoint from a nested directory. Its sibling
+# packages need that directory on the module search path.
+source_root = Path(__file__).resolve().parent
+if (source_root / "backend").is_dir() and str(source_root) not in sys.path:
+    sys.path.insert(0, str(source_root))
 
 from backend.config import Config
 from backend.main import app, invocation_config
