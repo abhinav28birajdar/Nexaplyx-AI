@@ -48,7 +48,9 @@ def packed(value):
 
 
 def asrow(model):
-    return model.model_dump(by_alias=True)
+    metadata = model.model_dump(by_alias=True)
+    columns = metadata.pop("data")
+    return {**columns, **metadata}
 
 
 class Repository:

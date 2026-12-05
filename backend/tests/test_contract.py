@@ -5,13 +5,14 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
+from appwrite.models.row import Row
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from backend import live,main
-from backend.cloud import Missing, Repository, acl
+from backend.cloud import Missing, Repository, acl, asrow
 from backend.migrate import archive,decode
 
 
@@ -83,7 +84,7 @@ def test_row_visibility_and_revision_conflict(monkeypatch):
                 raise ValueError("Duplicate revision")
             created.add(guard)
         def update_row(self,db,table,key,data,transaction_id):
-            return SimpleNamespace(model_dump=lambda **kwargs: data)
+            return Row.with_data({"$id":key,**data})
     repo=Repository.__new__(Repository)
     repo.db="qa"
     repo.tables=Tables()
@@ -92,3 +93,10 @@ def test_row_visibility_and_revision_conflict(monkeypatch):
     with pytest.raises(ValueError,match="Duplicate revision"):
         repo.patch("job_queue","job",{"state":"cancelled"},"second")
     assert acl("alice")==['read("user:alice")']
+
+
+def test_appwrite_sdk_row_columns_preserve_owner_and_revision():
+    raw={"$id":"account-a","owner":"account-a","version":"v1","revision":3,"payload":"{}"}
+    row=asrow(Row.with_data(raw))
+    assert all(row[k]==v for k,v in raw.items())
+    assert "data" not in row
