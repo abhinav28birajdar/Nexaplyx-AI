@@ -62,7 +62,7 @@ class Repository:
 
     @contextmanager
     def transaction(self):
-        tx = self.tables.create_transaction(ttl=30).id
+        tx = self.tables.create_transaction().id
         self.read_versions[tx] = {}
         try:
             yield tx

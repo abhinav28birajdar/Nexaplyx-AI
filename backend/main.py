@@ -1,5 +1,6 @@
 """Authenticated FastAPI gateway. Only the worker executes employer actions."""
 import json
+import logging
 import re
 import time
 from contextvars import ContextVar
@@ -54,6 +55,7 @@ app.include_router(mail_routes(owner,repository))
 
 @app.exception_handler(AppwriteException)
 def upstream_error(_, exc):
+    logging.getLogger("nexaplyx.api").warning("Appwrite request failed (%s, %s)",exc.code,exc.type)
     if exc.code == 409:
         return JSONResponse({"detail":"Another update won this request. Refresh to see its result."},409)
     return JSONResponse({"detail":"The Appwrite service could not complete this request."},503)
